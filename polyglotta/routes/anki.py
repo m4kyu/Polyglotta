@@ -96,6 +96,8 @@ def progress(language_id: LanguageID, user: User, db: DB, days: int = Query(7, g
     return {"linked": True, "updated": link["updated"], "message": link["message"],
             "stale": bool(link["updated"] and time.time()-link["updated"] > 600),
             "decks": decks, "mapped": mapped, "roots": roots, "days": daily,
+            "weekly_words": sum(n for deck, n in snap["weekly_words"] if deck in mapped)
+                            if "weekly_words" in snap else None,
             "exports": dict(jobs.all())}
 
 

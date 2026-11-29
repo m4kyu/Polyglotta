@@ -29,7 +29,23 @@ def snapshot(col):
         bucket = totals.setdefault((deck,day.isoformat(),rating),[0,0])
         bucket[0] += 1
         bucket[1] += millis
-    return {"decks": decks, "today": today.isoformat(),
+    week_start = cutoff - timedelta(days=today.weekday() + 1)
+    # revlog.id is unique. Its minimum identifies the card/deck of the first
+    # qualifying answer across all sibling cards on a note.
+    weekly_words = col.db.all("""
+        WITH first_success AS (
+            SELECT c.nid, MIN(r.id) AS stamp
+            FROM revlog r JOIN cards c ON c.id = r.cid
+            WHERE r.ease IN (3, 4) AND r.type BETWEEN 0 AND 3
+            GROUP BY c.nid
+        )
+        SELECT COALESCE(NULLIF(c.odid, 0), c.did), COUNT(*)
+        FROM first_success f JOIN revlog r ON r.id = f.stamp
+        JOIN cards c ON c.id = r.cid
+        WHERE f.stamp >= ? AND f.stamp < ?
+        GROUP BY COALESCE(NULLIF(c.odid, 0), c.did)
+    """, int(week_start.timestamp()*1000), int(cutoff.timestamp()*1000))
+    return {"weekly_words": weekly_words, "decks": decks, "today": today.isoformat(),
             "reviews": [[*key,*value] for key,value in totals.items()]}
 
 

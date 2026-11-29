@@ -1,5 +1,5 @@
-import { progressPanel } from "./anki.js?v=settings";
-let anki, ankiDays=7;
+import { analyticsPanel, progressPanel } from "./anki.js?v=weekly-words";
+let anki, ankiDays=7, analyticsDays=180;
 import { bindVideoLookup, youtubeVideoId } from "./youtube.js";
 import { initializeAccount, sessionChanged, showAnkiSettings } from "./account.js?v=settings";
 import { renderCalendar } from "./calendar.js";
@@ -19,7 +19,7 @@ function icon(name){return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="t
 document.querySelectorAll("[data-icon]").forEach(el=>el.insertAdjacentHTML("afterbegin",icon(el.dataset.icon)));
 let languagePreference;
 let languages=[], lang=null, activities=[], cards=[], stats, days=7, filter="all", version=0;
-const titles={dashboard:"Dashboard",history:"Activity history",flashcards:"Flashcards"};
+const titles={dashboard:"Dashboard",history:"Activity history",flashcards:"Flashcards",anki:"Anki statistics"};
 const page=()=>Object.hasOwn(titles,location.hash.slice(1))?location.hash.slice(1):"dashboard";
 function iso(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-")}
 function local(day){return new Date(day+"T12:00:00")}
@@ -38,7 +38,7 @@ async function refresh(){
   if (!lang) selector.insertAdjacentHTML("afterbegin", '<option disabled value="">Choose a language</option>');
   selector.value=lang??"";
   if(lang){
-    const result=await Promise.all(["/activities","/cards","/anki?days="+ankiDays,"/statistics?days="+days+"&today="+iso(now)].map(p=>api("/"+lang+p)));
+    const result=await Promise.all(["/activities","/cards","/anki?days=180","/statistics?days="+days+"&today="+iso(now)].map(p=>api("/"+lang+p)));
     if(v!==version)return;
     [activities,cards,anki,stats]=result;
   }else{
@@ -110,6 +110,8 @@ function render(){
     if(lang) $(".calendar-panel").insertAdjacentHTML("beforebegin",progressPanel(anki,esc,action,ankiDays));
     renderCalendar($(".calendar-panel"), activities, iso(new Date()));
     import("/static/globe.js").then(({drawGlobe})=>{const c=$("canvas");if(c){drawGlobe(c);globeObserver.disconnect();globeObserver.observe(c)}});
+  }else if(p==="anki"){
+    main.innerHTML=h+'</div>'+(lang ? analyticsPanel(anki,esc,action,analyticsDays) : empty("language"));
   }else if(p==="history"){
     main.innerHTML=h+'</div><section class="panel"><div class="filters"><label>Show <select id="filter"><option value="all">All activities</option><option value="video">YouTube videos</option><option value="article">Articles</option></select></label></div>'+rows(activities.filter(a=>filter==="all"||a.kind===filter),true)+'</section>';
     $("#filter").value=filter;
@@ -198,8 +200,9 @@ async function handle(actionName,id){
   if(actionName==="language")return languageForm();
   if(actionName==="range"){days=id;return refresh()}
   if(actionName==="anki-range"){
-    ankiDays=id;
-    await refresh();
+    if(page()==="anki") analyticsDays=id;
+    else ankiDays=id;
+    render();
     main.querySelector('[data-action="anki-range"].active')?.focus({preventScroll:true});
     return;
   }
@@ -255,9 +258,11 @@ setInterval(async () => {
   const current = version;
   updatingAnki = true;
   try {
-    const updated = await api("/"+lang+"/anki?days="+ankiDays);
+    const updated = await api("/"+lang+"/anki?days=180");
     if (version !== current || dialog.open) return;
+    if (JSON.stringify(anki) === JSON.stringify(updated)) return;
     anki = updated;
+    if (page()==="anki") { render(); return; }
     const panel = $(".anki");
     if (panel) panel.outerHTML = progressPanel(anki,esc,action,ankiDays);
     main.querySelectorAll('[data-action="send-anki"]').forEach(button => {
