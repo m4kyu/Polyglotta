@@ -61,6 +61,19 @@ Open http://127.0.0.1:8000 and create an account, then select **Add language**. 
 
 SQLite stores your records in `data/polyglotta.sqlite3`. Set `POLYGLOTTA_DB` to use another database path. The browser remembers each profile’s active language. Open **Account** to sign out or permanently delete your profile with your current password. Use a password manager to retain your credentials. This release has no password reset flow.
 
+## Track YouTube with the browser extension
+
+Run `python3 extension/package.py` from the checkout. In Chrome or Edge, enable Developer mode on the extensions page and load `extension/dist/chromium` as an unpacked extension. In Firefox 140+, open `about:debugging#/runtime/this-firefox` and load `extension/dist/firefox/manifest.json` as a temporary add-on.
+
+1. Open the extension and enter the address you use to open your Polyglotta journal. Use `http://127.0.0.1:8000` for the default local server, or your journal’s HTTPS address for a LAN or hosted setup.
+2. Click **Connect account**. Sign in to Polyglotta if prompted, then return to the approval tab and click **Approve connection**.
+3. Copy the code displayed below the button, paste it into the extension’s **Approval code** field, and click **Finish connecting** within five minutes.
+4. Open YouTube, play a video, and click **Start tracking** in the extension. Choose a journal language in the popup if the extension cannot match the audio language.
+
+Tracking follows playback in one YouTube tab and saves the title, link, and completed minutes to your journal. Pending recordings sync when the server is reachable. See the [extension guide](extension/README.md) for details.
+
+If the approval tab shows **Not Found** on a Compose install, rebuild the web image with `docker compose up -d --build --no-deps --wait web` and refresh the tab.
+
 ## Hosting and existing journals
 
 Run a single application host with persistent SQLite storage and restrict the database and backups to the service operator. Serve the UI and API on the same HTTPS origin behind a TLS reverse proxy. Set `POLYGLOTTA_ORIGIN` to the exact external origin (for example `https://journal.example.com`, without a trailing slash). Bind Uvicorn privately and set `--forwarded-allow-ips` to the proxy address. Configure the proxy to overwrite forwarded client IP headers, cap request bodies, and keep cookies and request bodies out of logs. Browser writes must include the matching Origin header. The default origin supports local development at the exact loopback URL above.

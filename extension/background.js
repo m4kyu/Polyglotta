@@ -1,0 +1,214 @@
+const ext = globalThis.browser ?? globalThis.chrome;
+// All local state writes run in order, including messages received during a sync.
+let tail = Promise.resolve();
+function serial(fn) {
+  const result = tail.then(fn);
+  tail = result.catch(() => {});
+  return result;
+}
+const local = ext.storage.local;
+const session = ext.storage.session;
+const hex = bytes => Array.from(new Uint8Array(bytes), n => n.toString(16).padStart(2, "0")).join("");
+const active = async () => (await session.get("active")).active;
+
+async function api(state, path, body) {
+  const response = await fetch(state.origin + "/api/extension/" + path, {
+    method: body === undefined ? "GET" : "POST", credentials: "omit", redirect: "error",
+    signal: AbortSignal.timeout(8000),
+    headers: {"Content-Type": "application/json", ...(state.token && {Authorization: "Bearer " + state.token})},
+    body: JSON.stringify(body)
+  });
+  if (!response.ok) {
+    const error = Error(response.status === 401 ? "Connection expired or invalid." : "Polyglotta returned " + response.status);
+    error.status = response.status;
+    throw error;
+  }
+  return response.status === 204 ? null : response.json();
+}
+
+function playerMetadata() {
+  const player = document.querySelector("ytd-reel-video-renderer[is-active] #movie_player") ||
+    document.querySelector("#movie_player");
+  const details = player?.getVideoData?.();
+  if (!details?.video_id) return null;
+  const track = player.getAudioTrack?.();
+  const trackId = track?.audioTrackInfo?.id || track?.id || "";
+  const audioTracks = player.querySelector("video")?.audioTracks;
+  const audio = audioTracks && Array.from(audioTracks).find(item => item.enabled);
+  let code = audio?.language || track?.languageCode || track?.audioTrackInfo?.languageCode || String(trackId).split(".")[0];
+  if (!code && !trackId) {
+    const response = player.getPlayerResponse?.();
+    if (response?.videoDetails?.videoId === details.video_id) {
+      const captions = response.captions?.playerCaptionsTracklistRenderer;
+      const tracks = captions?.audioTracks || [];
+      if (tracks.length <= 1) {
+        const generated = captions?.captionTracks?.filter(t => t.kind === "asr") || [];
+        code = response.videoDetails.defaultAudioLanguage || (generated.length === 1 && generated[0].languageCode);
+      }
+    }
+  }
+  return {video: details.video_id, title: details.title,
+    code: typeof code === "string" && /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(code) ? code : ""};
+}
+
+function matchLanguage(code, state) {
+  if (!code) return null;
+  const languages = state.languages || [];
+  const mapped = state.mappings?.[code];
+  if (languages.some(lang => lang.id === mapped)) return mapped;
+  const base = code.split("-")[0];
+  const names = value => {
+    const result = [value];
+    for (const locale of ["en", ...navigator.languages, base]) {
+      try { result.push(new Intl.DisplayNames([locale], {type: "language"}).of(value)); } catch {}
+    }
+    return result.map(name => name.toLowerCase());
+  };
+  for (const value of new Set([code, base])) {
+    const matches = languages.filter(lang => names(value).includes(lang.name.toLowerCase()));
+    if (matches.length) return matches.length === 1 ? matches[0].id : null;
+  }
+  return null;
+}
+
+function dayOf(date) {
+  return [date.getFullYear(), String(date.getMonth()+1).padStart(2,"0"), String(date.getDate()).padStart(2,"0")].join("-");
+}
+function accumulate(records, sample, state) {
+  if (!/^[\w-]{11}$/.test(sample.video) || !(sample.ms > 0) || !Number.isFinite(sample.end)) return;
+  let start = sample.end - sample.ms;
+  while (start < sample.end) {
+    const date = new Date(start);
+    const day = dayOf(date);
+    date.setHours(24,0,0,0);
+    const end = Math.min(date.getTime(), sample.end);
+    const peers = Object.values(records).filter(r => r.video === sample.video && r.day === day);
+    let row = peers.find(r => r.code === sample.code);
+    // Attach initial unclassified samples once player metadata arrives.
+    if (!row && sample.code) {
+      row = peers.find(r => !r.code && !r.language_id);
+      if (row) row.code = sample.code;
+    }
+    if (!row) {
+      row = {record_id: crypto.randomUUID(), video: sample.video, day, code: sample.code,
+        ms: 0, revision: 0, synced: 0};
+      records[row.record_id] = row;
+    }
+    row.title = String(sample.title || sample.video).trim().slice(0,300) || sample.video;
+    row.language_id ||= matchLanguage(row.code, state);
+    row.ms += end - start;
+    row.revision++;
+    start = end;
+  }
+}
+
+async function synchronize() {
+  const state = await local.get(null);
+  if (!state.token) return;
+  try {
+    state.languages = await api(state, "languages");
+    for (const row of Object.values(state.records || {})) {
+      if (!state.languages.some(lang => lang.id === row.language_id)) row.language_id = matchLanguage(row.code, state);
+      if (!row.language_id || row.synced === row.revision) continue;
+      const {record_id, revision, video, title, day, language_id} = row;
+      await api(state, "sync", {record_id, revision, video, title, day, language_id, seconds: Math.floor(row.ms/1000)});
+      row.synced = revision;
+    }
+    state.error = "";
+  } catch (error) { state.error = error.message; }
+  await local.set({records: state.records || {}, languages: state.languages || [], error: state.error});
+}
+
+async function handle(msg, sender) {
+  const tab = await active();
+  if (sender.url !== ext.runtime.getURL("popup.html")) {
+    if (!sender.tab) return false;
+    if (sender.frameId !== 0 || sender.tab.id !== tab || !sender.url?.startsWith("https://www.youtube.com/")) return false;
+    if (msg.type === "resume") return true;
+    if (msg.type === "metadata") {
+      const [result] = await ext.scripting.executeScript({target: {tabId: tab}, world: "MAIN", func: playerMetadata});
+      return result.result;
+    }
+    if (msg.type === "samples") {
+      const state = await local.get(["records","languages","mappings","token"]);
+      if (!state.token) return;
+      const records = state.records || {};
+      for (const sample of msg.samples) accumulate(records, sample, state);
+      await local.set({records});
+    }
+    return;
+  }
+  const state = await local.get(null);
+  if (msg.type === "status") return {origin: state.origin, connected: !!state.token, active: tab,
+    pending: !!state.verifier, records: Object.values(state.records || {}), languages: state.languages || [], error: state.error};
+  if (msg.type === "pair" && !state.token) {
+    const url = new URL(msg.origin);
+    if (url.origin !== msg.origin || !(url.protocol === "https:" || ["http://127.0.0.1", "http://127.0.0.1:8000"].includes(url.origin))) throw Error("Enter the HTTPS address of your Polyglotta app.");
+    const verifier = hex(crypto.getRandomValues(new Uint8Array(32)));
+    const challenge = hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+    await local.set({origin: url.origin, verifier});
+    await ext.tabs.create({url: url.origin + "/static/extension.html#" + challenge});
+    return;
+  }
+  if (msg.type === "exchange" && state.verifier && !state.token) {
+    const {token} = await api(state, "exchange", {code: msg.code, verifier: state.verifier});
+    await local.set({token});
+    await local.remove("verifier");
+    await synchronize();
+    return;
+  }
+  if (!state.token) throw Error("Connect your account first.");
+  if (msg.type === "start") {
+    const [target] = await ext.tabs.query({active: true, currentWindow: true});
+    if (tab != null) throw Error("Stop the current session first.");
+    if (!target?.url?.startsWith("https://www.youtube.com/")) throw Error("Open a YouTube tab first.");
+    await ext.scripting.executeScript({target: {tabId: target.id}, files: ["tracker.js"]});
+    await session.set({active: target.id});
+    try {
+      await ext.tabs.sendMessage(target.id, {type:"start"});
+    } catch (error) {
+      await session.remove("active");
+      throw error;
+    }
+  }
+  if (msg.type === "assign") {
+    const row = state.records[msg.id];
+    if (!state.languages.some(l => l.id === msg.language)) throw Error("Choose a tracked language.");
+    row.language_id = msg.language;
+    row.revision++;
+    const mappings = state.mappings || {};
+    if (row.code) mappings[row.code] = msg.language;
+    await local.set({records: state.records, mappings});
+    await synchronize();
+  }
+  if (msg.type === "sync") await synchronize();
+  if (msg.type === "disconnect") {
+    try { await api(state, "disconnect", {}); } catch (error) { if (error.status !== 401) throw error; }
+    await session.remove("active");
+    await local.clear();
+  }
+}
+ext.runtime.onMessage.addListener((msg, sender, reply) => {
+  // Let the content script deliver its final samples before releasing the active tab.
+  async function dispatch() {
+    if (["stop","disconnect"].includes(msg.type) && sender.url === ext.runtime.getURL("popup.html")) {
+      const tab = await active();
+      if (tab != null) await ext.tabs.sendMessage(tab, {type:"stop"}).catch(() => {});
+      await serial(() => session.remove("active"));
+      if (msg.type === "stop") return serial(synchronize);
+    }
+    return serial(() => handle(msg, sender));
+  }
+  dispatch().then(value => reply({value}), error => reply({error: error.message}));
+  return true;
+});
+ext.tabs.onRemoved.addListener(id => serial(async () => {
+  if (id === await active()) { await session.remove("active"); await synchronize(); }
+}));
+ext.alarms.onAlarm.addListener(alarm => {
+  if (alarm.name === "sync") serial(synchronize);
+});
+async function scheduleSync() {
+  if (!await ext.alarms.get("sync")) await ext.alarms.create("sync", {periodInMinutes: 1});
+}
+scheduleSync();
