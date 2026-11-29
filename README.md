@@ -10,15 +10,9 @@ From this checkout on a Linux amd64 Docker host with the Compose plugin, run:
 docker compose up -d --build
 ```
 
-Open **http://127.0.0.1:8000** on the host. Register a learner and choose **Account → Anki sync** to create sync credentials. The gated Anki endpoint is **http://127.0.0.1:8081/**. Both published ports bind to loopback. The first build downloads the application dependencies.
+On the Docker host, open **http://127.0.0.1:8000**. Register a learner and choose **Account → Anki sync** to create sync credentials. The local gated sync endpoint is **http://127.0.0.1:8081/**. Compose publishes both ports on all host interfaces. The first build downloads the application dependencies.
 
-For devices connecting over the internet, configure your existing HTTPS proxy to forward the journal hostname to port 8000 and the sync hostname to port 8081. Allow large sync uploads and long requests on the sync hostname (see `deploy/anki.nginx.conf` for the limits). Place these settings in a project-local `.env` before running the same Compose command:
-
-```dotenv
-POLYGLOTTA_ORIGIN=https://journal.example.org
-POLYGLOTTA_ANKI_URL=https://anki.example.org/
-TZ=Europe/Kyiv
-```
+For remote access, configure an HTTPS reverse proxy for the journal and the gated sync endpoint. Forward the journal to port 8000 and sync to port 8081. Configure `POLYGLOTTA_ORIGIN` and `POLYGLOTTA_ANKI_URL` with the HTTPS addresses your devices use. See [Hosting and existing journals](#hosting-and-existing-journals).
 
 Use `docker compose logs -f` for logs and `docker compose down` to stop. A new Compose project starts with an empty journal. Named volumes retain the journal and Anki collections across container replacement. Keep the same Compose project name when upgrading. Back up before pulling updated code and rerunning the startup command.
 
