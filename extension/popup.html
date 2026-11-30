@@ -1,16 +1,58 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Polyglotta immersion</title>
-<link rel="stylesheet" href="popup.css"><script defer src="popup.js"></script></head>
-<body><header><h1>Polyglotta</h1><p>YouTube immersion</p></header>
-<form id="connect" hidden><label>Polyglotta address<input id="origin" type="url" required placeholder="https://your-polyglotta-host"></label>
-<button>Connect account</button></form>
-<form id="exchange" hidden><label>Approval code<input id="code" required pattern="[0-9a-f]{64}" autocomplete="off"></label><button>Finish connecting</button></form>
-<section id="journal" hidden><p id="tracking"></p><button id="toggle"></button>
-<button id="sync" class="secondary">Sync now</button><h2>Recorded videos</h2><div id="records"></div>
-<button id="disconnect" class="secondary">Disconnect account</button></section>
-<h2>Sentence study</h2>
-<form id="study-settings"><label>Native language<input id="native" required></label>
-<label>Local Ollama model<select id="model" required></select></label>
-<button type="button" id="models" class="secondary">Load installed models</button>
-<button>Save study settings</button></form>
-<p id="message" role="status"></p></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Polyglotta Immersion</title>
+  <link rel="stylesheet" href="popup.css">
+  <script defer src="popup.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Polyglotta</h1>
+    <p>YouTube immersion</p>
+  </header>
+
+  <section class="card" id="account" aria-labelledby="account-heading" hidden>
+    <h2 id="account-heading">Account</h2>
+    <form id="connect" hidden>
+      <label for="origin">Polyglotta address</label>
+      <input id="origin" type="url" required placeholder="https://your-polyglotta-host">
+      <button>Connect account</button>
+    </form>
+    <form id="exchange" hidden>
+      <label for="code">Approval code</label>
+      <input id="code" required pattern="[0-9a-f]{64}" autocomplete="off">
+      <button>Finish connecting</button>
+    </form>
+  </section>
+
+  <section class="card" id="journal" aria-labelledby="journal-heading" hidden>
+    <h2 id="journal-heading">Listening activity</h2>
+    <p id="tracking"></p>
+    <div class="actions">
+      <button id="toggle"></button>
+      <button id="sync" class="secondary">Sync now</button>
+    </div>
+    <h3>Recorded videos</h3>
+    <div id="records"></div>
+    <button id="disconnect" class="secondary">Disconnect account</button>
+  </section>
+
+  <section class="card" aria-labelledby="settings-heading">
+    <h2 id="settings-heading">Sentence study</h2>
+    <form id="study-settings">
+      <label for="native">Native language</label>
+      <input id="native" required>
+      <label for="model">Local Ollama model</label>
+      <select id="model" required></select>
+      <div class="actions">
+        <button type="button" id="models" class="secondary">Load installed models</button>
+        <button>Save study settings</button>
+      </div>
+    </form>
+  </section>
+
+  <p id="message" role="status"></p>
+</body>
+</html>

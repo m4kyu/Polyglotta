@@ -31,6 +31,129 @@ function studyAnswer(reply) {
   return {translations, examples:reply.examples};
 }
 
+const studyStyles = `
+  * { box-sizing: border-box; }
+  .study {
+    --surface: #171f20;
+    --raised: #212c2d;
+    --line: #465b59;
+    --text: #f3f8f6;
+    --muted: #b2c5c0;
+    --mint: #a0f0cd;
+    color-scheme: dark;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    box-shadow: 0 12px 36px #0008;
+    display: flex;
+    flex-direction: column;
+    max-height: 100%;
+    font: 14px/1.5 system-ui, sans-serif;
+    pointer-events: auto;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  h2, h3, h4, p, dl, dd, fieldset { margin: 0; }
+  h2 { font-size: 16px; }
+  h3 { font-size: 20px; }
+  h4 { font-size: 15px; }
+  .study-body {
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-color: var(--line) var(--surface);
+    scrollbar-width: thin;
+    padding: 14px;
+  }
+  button, select, textarea { font: inherit; }
+  button, select {
+    min-height: 36px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 6px 10px;
+    color: var(--text);
+    background: var(--raised);
+  }
+  button { cursor: pointer; font-weight: 650; }
+  button:disabled { opacity: .65; cursor: default; }
+  button:not(:disabled):hover { border-color: var(--mint); }
+  .primary {
+    color: #112920;
+    background: var(--mint);
+    border-color: var(--mint);
+    width: 100%;
+  }
+  .primary:not(:disabled):hover { background: #c6f8e2; }
+  :focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+  .metadata, .destination { display: grid; gap: 10px; }
+  .metadata { grid-template-columns: minmax(0, 1fr) auto; align-items: end; margin-bottom: 12px; }
+  time { color: var(--mint); padding: 7px 0; font-variant-numeric: tabular-nums; }
+  .field { display: grid; gap: 4px; min-width: 0; font-size: 12px; color: var(--muted); }
+  select { width: 100%; min-width: 0; font-size: 13px; }
+  .subtitle {
+    display: block;
+    width: 100%;
+    resize: vertical;
+    min-height: 80px;
+    max-height: 220px;
+    padding: 10px 12px;
+    color: var(--text);
+    background: var(--raised);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    font-size: 18px;
+    text-align: start;
+  }
+  .subtitle::selection { color: #112920; background: var(--mint); }
+  .hint, .muted, .status { color: var(--muted); }
+  .hint { margin: 6px 0 10px; font-size: 12px; }
+  .status { overflow-wrap: anywhere; }
+  .status:not(:empty) { margin-top: 8px; }
+  .error { color: #ffbdb3; }
+  .success { color: var(--mint); font-weight: 650; }
+  .result:not(:empty) { display: grid; gap: 12px; margin-top: 14px; }
+  .phrase, .preview dd, .example p { overflow-wrap: anywhere; }
+  .choices { border: 0; padding: 0; min-inline-size: 0; }
+  legend { padding: 0; color: var(--muted); font-size: 12px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    padding: 4px 9px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--raised);
+    cursor: pointer;
+  }
+  .chip:has(:checked) { border-color: var(--mint); color: var(--mint); background: #203c32; }
+  .chip:has(:disabled) { cursor: default; }
+  .chip:has(:disabled:not(:checked)) { opacity: .65; }
+  .chip input { margin: 0; flex: none; accent-color: var(--mint); }
+  .anki { padding: 12px; background: var(--raised); border: 1px solid var(--line); border-radius: 12px; }
+  .preview, .destination { grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); }
+  .preview { display: grid; gap: 8px; margin: 8px 0 10px; }
+  .preview div { padding: 6px 9px; border-radius: 7px; background: var(--surface); }
+  .preview dt { color: var(--muted); font-size: 12px; }
+  .preview dd { font-weight: 650; }
+  .destination { margin-bottom: 10px; }
+  .anki select { background: var(--surface); }
+  .examples { border-top: 1px solid var(--line); padding-top: 8px; }
+  summary { cursor: pointer; font-weight: 650; }
+  .example { margin-top: 8px; padding-inline-start: 9px; border-inline-start: 2px solid var(--line); }
+  .example p { white-space: pre-wrap; }
+  .source { color: var(--mint); width: fit-content; font-size: 12px; }
+`;
+
 (() => {
   const ext = globalThis.browser ?? globalThis.chrome;
   const videoId = () => location.pathname === "/watch" ? new URL(location.href).searchParams.get("v") :
@@ -44,114 +167,245 @@ function studyAnswer(reply) {
     if (reply.error) throw Error(reply.error);
     return reply.value;
   }
-  function element(tag, text) {
+  function element(tag, text, className) {
     const node = document.createElement(tag);
     if (text) node.textContent = text;
+    if (className) node.className = className;
     return node;
   }
-  function button(label, action) {
-    const node = element("button", label);
+
+  function button(label, action, className = "secondary") {
+    const node = element("button", label, className);
+    node.type = "button";
     node.onclick = action;
     return node;
   }
+
   function close() {
     session?.host.remove();
     session = null;
   }
-  function select(label) {
-    const node = element("select");
-    node.setAttribute("aria-label",label);
+
+  function field(label, control) {
+    const node = element("label", label, "field");
+    node.append(control);
     return node;
   }
 
-  async function showDecks(container, code, card, choices) {
-    const status = element("p");
-    const languages = select("Journal language");
-    const destinations = element("div");
-    container.append(languages, destinations, status);
-    async function loadDecks() {
-      const language = Number(languages.value);
-      const region = element("div");
-      destinations.replaceChildren(region);
-      if (!language) return;
-      try {
-        const decks = await send("decks",{language});
-        if (!decks.length) throw Error("Map an Anki deck to this language in Polyglotta.");
-        const deck = select("Anki deck");
-        decks.forEach(d => deck.add(new Option(d.name,d.id)));
-        const save = button("Add to Anki", async () => {
-          const selected = Array.from(choices.querySelectorAll("input:checked"), input => input.value);
-          if (!selected.length) { status.textContent = "Choose a translation first."; return; }
-          save.disabled = deck.disabled = languages.disabled = choices.disabled = true;
-          try {
-            const result = await send("save",{card:{...card,back:selected.join(", "),language_id:language,deck:Number(deck.value)}});
-            status.textContent = result.state === "Queued" ? "Queued for Anki" : result.state;
-          } catch (e) {
-            status.textContent = e.message;
-            save.disabled = deck.disabled = languages.disabled = choices.disabled = false;
-          }
-        });
-        region.append(deck,save);
-      } catch (e) { region.textContent = e.message; }
-    }
-    try {
-      const {languages:list, preferred} = await send("languages",{code});
-      if (!list.length) throw Error("Add a language in Polyglotta to save this card.");
-      languages.add(new Option("Choose journal language",""));
-      list.forEach(l => languages.add(new Option(l.name,l.id)));
-      languages.value = preferred || "";
-      languages.onchange = loadDecks;
-      await loadDecks();
-    } catch (e) { languages.hidden = true; status.textContent = e.message; }
+  function status() {
+    const node = element("p", "", "status");
+    node.setAttribute("role", "status");
+    return node;
   }
 
-  function studyText(container, sentence, code, video, seconds) {
-    const input = element("textarea");
+  function showStatus(node, message, tone = "") {
+    node.className = ["status", tone].filter(Boolean).join(" ");
+    node.textContent = message;
+  }
+
+  function directional(tag, text, className, lang) {
+    const node = element(tag, text, className);
+    node.dir = "auto";
+    if (lang) node.lang = lang;
+    return node;
+  }
+
+  function showDecks(container, code, card, choices, preview) {
+    const languages = element("select");
+    const deck = element("select");
+    const destination = element("div", "", "destination");
+    destination.append(field("Journal language", languages), field("Anki deck", deck));
+    const feedback = status();
+    const selected = () => Array.from(choices.querySelectorAll("input:checked"), input => input.value);
+    let saving = false;
+    let submitted = false;
+
+    const save = button("Add to Anki", async () => {
+      saving = true;
+      save.textContent = "Saving…";
+      showStatus(feedback, "Saving card…");
+      updateChoices();
+      try {
+        const result = await send("save", {card: {
+          ...card, back: selected().join(", "), language_id: Number(languages.value), deck: Number(deck.value)
+        }});
+        submitted = true;
+        showStatus(feedback, result.state === "Queued" ? "Queued for Anki" : result.state,
+          ["Queued", "Sent"].includes(result.state) ? "success" : "error");
+      } catch (error) {
+        showStatus(feedback, error.message, "error");
+      } finally {
+        saving = false;
+        save.textContent = "Add to Anki";
+        updateChoices();
+      }
+    }, "primary");
+    container.append(destination, save, feedback);
+
+    function updateChoices() {
+      const translations = selected();
+      preview.textContent = translations.join(", ") || "Choose a translation";
+      languages.disabled = saving || submitted || languages.options.length < 2;
+      choices.disabled = saving || submitted;
+      deck.disabled = saving || submitted || !deck.value;
+      save.disabled = saving || submitted || !translations.length || !deck.value;
+      for (const check of choices.querySelectorAll("input")) {
+        check.disabled = translations.length >= 2 && !check.checked;
+      }
+    }
+    choices.onchange = updateChoices;
+
+    let deckRequest = 0;
+    async function loadDecks() {
+      const request = ++deckRequest;
+      const language = Number(languages.value);
+      deck.replaceChildren(new Option(language ? "Loading decks…" : "Choose a language first", ""));
+      showStatus(feedback, language ? "Loading Anki decks…" : "");
+      updateChoices();
+      if (!language) return;
+      try {
+        const decks = await send("decks", {language});
+        if (request !== deckRequest || !container.isConnected) return;
+        if (!decks.length) throw Error("Map an Anki deck to this language in Polyglotta.");
+        deck.replaceChildren(...decks.map(item => new Option(item.name, item.id)));
+        showStatus(feedback, "");
+      } catch (error) {
+        if (request !== deckRequest || !container.isConnected) return;
+        deck.replaceChildren(new Option("No deck available", ""));
+        showStatus(feedback, error.message, "error");
+      }
+      updateChoices();
+    }
+    languages.onchange = loadDecks;
+    deck.onchange = updateChoices;
+
+    async function loadLanguages() {
+      languages.replaceChildren(new Option("Loading languages…", ""));
+      deck.replaceChildren(new Option("Choose a language first", ""));
+      showStatus(feedback, "Loading journal languages…");
+      updateChoices();
+      try {
+        const {languages: list, preferred} = await send("languages", {code});
+        if (!container.isConnected) return;
+        if (!list.length) throw Error("Add a language in Polyglotta to save this card.");
+        languages.replaceChildren(new Option("Choose journal language", ""),
+          ...list.map(item => new Option(item.name, item.id)));
+        languages.value = list.some(item => String(item.id) === String(preferred)) ? preferred : "";
+        await loadDecks();
+      } catch (error) {
+        languages.replaceChildren(new Option("No language available", ""));
+        showStatus(feedback, error.message, "error");
+        updateChoices();
+      }
+    }
+    void loadLanguages();
+  }
+
+  function showAnswer(result, answer, phrase, code, video, seconds) {
+    const heading = directional("h3", phrase, "phrase", code);
+    const choices = element("fieldset", "", "choices");
+    choices.append(element("legend", "Choose one or two translations"));
+    const chips = element("div", "", "chips");
+    [...new Set(answer.translations)].forEach((word, index) => {
+      const label = element("label", "", "chip");
+      const check = element("input");
+      check.type = "checkbox";
+      check.value = word;
+      check.checked = index === 0;
+      label.append(check, directional("span", word));
+      chips.append(label);
+    });
+    choices.append(chips);
+
+    const anki = element("section", "", "anki");
+    const preview = element("dl", "", "preview");
+    const back = directional("dd", "");
+    for (const [label, value] of [["Front", directional("dd", phrase, "", code)], ["Back", back]]) {
+      const side = element("div");
+      side.append(element("dt", label), value);
+      preview.append(side);
+    }
+    anki.append(element("h4", "Anki card"), preview);
+    result.replaceChildren(heading, choices, anki);
+    if (answer.examples.length) {
+      const examples = element("details", "", "examples");
+      examples.append(element("summary", "Examples"));
+      for (const example of answer.examples) {
+        const pair = element("div", "", "example");
+        pair.append(directional("p", example.source, "", code), directional("p", example.native, "muted"));
+        examples.append(pair);
+      }
+      result.append(examples);
+    }
+    const source = element("a", "Open subtitle in YouTube", "source");
+    source.href = "https://www.youtube.com/watch?v=" + video + "&t=" + seconds + "s";
+    source.target = "_blank";
+    source.rel = "noopener";
+    result.append(source);
+    showDecks(anki, code, {front: phrase, video, seconds, request_id: crypto.randomUUID()}, choices, back);
+  }
+
+  function studyText(container, sentence, code, video, seconds, focusSubtitle) {
+    const input = directional("textarea", "", "subtitle", code);
     input.value = sentence;
     input.readOnly = true;
-    input.rows = 3;
-    input.lang = code;
-    input.setAttribute("aria-label","Select a word or phrase");
-    const output = element("div");
+    input.rows = 2;
+    input.setAttribute("aria-label", "Select a word or phrase");
+    const instructions = element("p", "Click a word or select a phrase to translate.", "hint");
+    instructions.id = "selection-help";
+    input.setAttribute("aria-describedby", instructions.id);
+    const feedback = status();
+    const output = element("div", "", "result");
+    let phrase = "";
+    let translationRequest = 0;
+
     const translate = button("Translate selection", async () => {
-      const phrase = input.value.slice(input.selectionStart,input.selectionEnd).trim();
-      if (!phrase) { output.textContent = "Click a word or select a phrase first."; return; }
-      const result = element("div","Translating…");
-      output.replaceChildren(result);
+      if (!phrase) return;
+      const request = ++translationRequest;
+      const selection = phrase;
+      translate.disabled = true;
+      translate.textContent = "Translating…";
+      output.replaceChildren();
+      showStatus(feedback, "Analyzing the selection…");
       try {
-        const answer = studyAnswer(await send("translate",{phrase,sentence,code}));
-        const choices = element("fieldset");
-        choices.append(element("legend","Choose one or two translations for Anki"));
-        for (const word of answer.translations) {
-          const label = element("label");
-          const check = element("input");
-          check.type = "checkbox";
-          check.value = word;
-          check.checked = word === answer.translations[0];
-          label.append(check,word);
-          choices.append(label);
+        const answer = studyAnswer(await send("translate", {phrase: selection, sentence, code}));
+        if (request !== translationRequest || !container.isConnected) return;
+        showStatus(feedback, "");
+        showAnswer(output, answer, selection, code, video, seconds);
+      } catch (error) {
+        if (request === translationRequest && container.isConnected) {
+          showStatus(feedback, error.message, "error");
         }
-        choices.onchange = () => {
-          const full = choices.querySelectorAll("input:checked").length >= 2;
-          for (const check of choices.querySelectorAll("input")) check.disabled = full && !check.checked;
-        };
-        const examples = answer.examples.map(e => element("p",e.source + "\n" + e.native));
-        const source = element("a","YouTube source · " + Math.floor(seconds/60) + ":" + String(seconds%60).padStart(2,"0"));
-        source.href = "https://www.youtube.com/watch?v=" + video + "&t=" + seconds + "s";
-        source.target = "_blank";
-        source.rel = "noopener";
-        result.replaceChildren(element("strong",phrase),choices,...(examples.length ? [element("strong","Examples"),...examples] : []),source);
-        if (result.isConnected) await showDecks(result,code,{front:phrase,video,seconds,request_id:crypto.randomUUID()},choices);
-      } catch (e) { result.textContent = e.message; }
-    });
+      } finally {
+        if (request === translationRequest) {
+          translate.disabled = false;
+          translate.textContent = "Translate selection";
+        }
+      }
+    }, "primary");
+    translate.disabled = true;
+
+    function updateSelection() {
+      const selection = input.value.slice(input.selectionStart, input.selectionEnd).trim();
+      if (selection === phrase) return;
+      phrase = selection;
+      ++translationRequest;
+      translate.disabled = !phrase;
+      translate.textContent = "Translate selection";
+      output.replaceChildren();
+      showStatus(feedback, "");
+    }
+
     input.onclick = () => {
-      if (input.selectionStart !== input.selectionEnd) return;
-      const word = new Intl.Segmenter(code,{granularity:"word"}).segment(sentence).containing(input.selectionStart);
-      if (word?.isWordLike) input.setSelectionRange(word.index,word.index + word.segment.length);
+      if (input.selectionStart === input.selectionEnd) {
+        const word = new Intl.Segmenter(code, {granularity: "word"}).segment(sentence).containing(input.selectionStart);
+        if (word?.isWordLike) input.setSelectionRange(word.index, word.index + word.segment.length);
+      }
+      updateSelection();
     };
-    input.onselect = () => output.replaceChildren();
-    container.replaceChildren(input,translate,output);
-    input.focus();
+    for (const event of ["select", "selectionchange", "keyup"]) input.addEventListener(event, updateSelection);
+    container.replaceChildren(input, instructions, translate, feedback, output);
+    if (focusSubtitle) input.focus({preventScroll: true});
   }
 
   async function open() {
@@ -160,49 +414,75 @@ function studyAnswer(reply) {
     media.pause();
     close();
     const time = media.currentTime;
+    const seconds = Math.floor(time);
     const host = element("div");
-    host.style.cssText = "position:absolute;top:8px;right:8px;z-index:2147483647;width:min(380px,94%);max-height:90%;overflow:auto";
-    const root = host.attachShadow({mode:"closed"});
-    const style = element("style",`section{font:15px/1.45 system-ui;color:#173b32;background:#fafaf6;padding:16px;border-radius:8px}
-      textarea,select,button{font:inherit;padding:6px;border-radius:4px;margin:4px 4px 4px 0;max-width:100%}
-      textarea{width:100%;box-sizing:border-box;resize:vertical}button{background:#205d49;color:white;cursor:pointer}
-      p{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#205d49}header{display:flex;align-items:center;justify-content:space-between}`);
-    const panel = element("section");
-    for (const event of ["click","dblclick","keydown","keyup","pointerdown","mousedown","wheel"])
-      panel.addEventListener(event,e => e.stopPropagation());
-    const header = element("header"), resume = button("Resume",() => { close(); media.play().catch(() => {}); });
-    header.append(element("strong","Study sentence"),resume);
-    const body = element("div","Reading captions…");
-    panel.append(header,body);
-    root.append(style,panel);
+    host.style.cssText = "position:absolute;top:8px;right:8px;z-index:2147483647;width:min(424px,calc(100% - 16px));height:calc(100% - 16px);pointer-events:none";
+    const root = host.attachShadow({mode: "closed"});
+    const style = element("style", studyStyles);
+    const panel = element("section", "", "study");
+    panel.setAttribute("aria-labelledby", "study-title");
+    for (const event of ["click", "dblclick", "keydown", "keyup", "pointerdown", "mousedown", "wheel"]) {
+      panel.addEventListener(event, e => e.stopPropagation());
+    }
+    const header = element("header");
+    const title = element("h2", "Study sentence");
+    title.id = "study-title";
+    const resume = button("Resume", () => {
+      close();
+      if (trigger?.isConnected) trigger.focus({preventScroll: true});
+      media.play().catch(() => {});
+    });
+    header.append(title, resume);
+    const body = element("div", "", "study-body");
+    const loading = status();
+    showStatus(loading, "Reading captions…");
+    body.append(loading);
+    panel.append(header, body);
+    root.append(style, panel);
     parent.append(host);
-    session = {host,video};
+    session = {host, video};
     resume.focus();
     try {
-      const {tracks,audio} = await send("captions",{video});
+      const {tracks, audio} = await send("captions", {video});
+      if (!host.isConnected) return;
       if (!tracks?.length) throw Error("No caption tracks are available for this video.");
-      const choice = select("Caption language");
-      tracks.forEach((t,i) => choice.add(new Option(t.name + (t.auto ? " (automatic)" : ""),i)));
-      const same = t => audio && t.code.split("-")[0] === audio.split("-")[0];
-      const preferred = tracks.find(t => same(t) && !t.auto) || tracks.find(same) || tracks.find(t => !t.auto) || tracks[0];
+      const choice = element("select");
+      tracks.forEach((track, index) => choice.add(new Option(track.name + (track.auto ? " (automatic)" : ""), index)));
+      const same = track => audio && track.code.split("-")[0] === audio.split("-")[0];
+      const preferred = tracks.find(track => same(track) && !track.auto) || tracks.find(same) ||
+        tracks.find(track => !track.auto) || tracks[0];
       choice.value = tracks.indexOf(preferred);
+      const metadata = element("div", "", "metadata");
+      const timestamp = element("time", Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0"));
+      timestamp.dateTime = "PT" + seconds + "S";
+      timestamp.setAttribute("aria-label", "Video position " + timestamp.textContent);
+      metadata.append(field("Caption language", choice), timestamp);
       const text = element("div");
-      body.replaceChildren(choice,text);
-      async function load() {
-        const region = element("div","Reading captions…");
+      body.replaceChildren(metadata, text);
+      async function load(focusSubtitle = false) {
+        const region = element("div");
+        const progress = status();
+        showStatus(progress, "Reading captions…");
+        region.append(progress);
         text.replaceChildren(region);
         const index = Number(choice.value), code = tracks[index].code;
         try {
-          const {events} = await send("captions",{video,index});
+          const {events} = await send("captions", {video, index});
           if (!events?.length) throw Error("The caption track could not be read. Try another track.");
-          const sentence = heardSentence(events,time*1000,code);
+          const sentence = heardSentence(events, time * 1000, code);
           if (!sentence) throw Error("No caption has started yet.");
-          if (region.isConnected) studyText(region,sentence,code,video,Math.floor(time));
-        } catch (e) { region.textContent = e.message; }
+          if (region.isConnected) {
+            studyText(region, sentence, code, video, seconds, focusSubtitle && root.activeElement === resume);
+          }
+        } catch (error) {
+          showStatus(progress, error.message, "error");
+        }
       }
-      choice.onchange = load;
-      await load();
-    } catch (e) { body.textContent = e.message; }
+      choice.onchange = () => load();
+      await load(true);
+    } catch (error) {
+      showStatus(loading, error.message, "error");
+    }
   }
 
   function mount() {
@@ -212,7 +492,7 @@ function studyAnswer(reply) {
     if (trigger && trigger.parentNode !== controls) { trigger.remove(); trigger = null; }
     if (!controls || trigger) return;
     trigger = button("Study sentence",open);
-    trigger.style.cssText = "align-self:center;cursor:pointer;color:white;background:#205d49;border:0;border-radius:4px;padding:4px 8px";
+    trigger.style.cssText = "align-self:center;cursor:pointer;color:#a0f0cd;background:#171f20;border:1px solid #465b59;border-radius:999px;padding:5px 10px;margin-inline:4px;font:600 12px/1.25 system-ui,sans-serif;white-space:nowrap";
     controls.append(trigger);
   }
   ext.runtime.onMessage.addListener(msg => { if (msg.type === "study-open") open(); });

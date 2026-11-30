@@ -27,6 +27,7 @@ function renderRecord(row) {
 }
 async function render() {
   state = await send("status");
+  el("account").hidden = state.connected && !state.pending;
   el("connect").hidden = state.connected;
   el("exchange").hidden = !state.pending;
   el("journal").hidden = !state.connected;
