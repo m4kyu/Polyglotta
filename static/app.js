@@ -1,3 +1,4 @@
+import { languageCatalog } from "./language-catalog.js?v=200";
 import { analyticsPanel, progressPanel } from "./anki.js?v=weekly-words";
 let anki, ankiDays=7, analyticsDays=180;
 import { bindVideoLookup, youtubeVideoId } from "./youtube.js";
@@ -145,11 +146,42 @@ function form(title,fields,submitLabel,save){
 function field(label,name,value="",type="text",attrs="required maxlength=300"){
   return '<label>'+label+'<input name="'+name+'" type="'+type+'" value="'+esc(value)+'" '+attrs+'></label>';
 }
-function languageForm(after){
+function languageForm(after, manual=false, query=""){
   selector.value=lang??"";
-  form("Add a language",field("Language name","name","","text",'required maxlength="80" placeholder="e.g. Japanese"'),"Add language",async data=>{
+  const fields = manual
+    ? field("Language name", "name", query, "text", 'required maxlength="80"') +
+      '<button type="button" data-mode>Back to search</button>'
+    : '<label>Search languages<input type="search" autocomplete="off" maxlength="80"></label>' +
+      '<label>Languages<select name="name" required size="6"></select></label>' +
+      '<small role="status"></small><button type="button" data-mode>Add manually</button>';
+  form("Add a language",fields,"Add language",async data=>{
     const l=await api("","POST",data);languages.push(l);lang=l.id;localStorage.setItem(languagePreference,lang);filter="all";return after;
   });
+  const input = dialog.querySelector("input");
+  input.value = query;
+  input.focus();
+  dialog.querySelector("[data-mode]").onclick = () => languageForm(after, !manual, input.value);
+  if (manual) return;
+
+  const list = dialog.querySelector('select[name="name"]');
+  const status = dialog.querySelector('[role="status"]');
+  const normalize = value => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+  function filterLanguages() {
+    const term = normalize(input.value);
+    const matches = languageCatalog.filter(name => normalize(name).includes(term));
+    list.replaceChildren(...matches.map(name => new Option(name, name)));
+    list.selectedIndex = matches.length === 1 ? 0 : -1;
+    status.textContent = matches.length ? "" : "No matching languages.";
+  }
+  input.oninput = filterLanguages;
+  input.onkeydown = event => {
+    if (event.key === "ArrowDown" && list.length) {
+      event.preventDefault();
+      list.selectedIndex = 0;
+      list.focus();
+    }
+  };
+  filterLanguages();
 }
 function activityForm(a={}){
   const path="/"+lang+"/activities"+(a.id?"/"+a.id:"");
