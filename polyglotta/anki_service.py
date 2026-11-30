@@ -195,7 +195,7 @@ def serve(engine):
                     ).mappings().all()
                 if time.monotonic() < next_check.get(uid, 0) and not jobs:
                     continue
-                next_check[uid] = time.monotonic() + 300
+                next_check[uid] = time.monotonic() + 30
                 try:
                     if not (ROOT / "server" / (name or f"p{uid}") / "collection.anki2").exists():
                         next_check[uid] = time.monotonic() + 5

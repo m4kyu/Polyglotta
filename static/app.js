@@ -33,7 +33,7 @@ function ankiPath(){
 function local(day){return new Date(day+"T12:00:00")}
 function duration(m){return (m>=60?Math.floor(m/60)+"h ":"")+(m%60||m<60?m%60+"m":"")}
 async function api(path,method="GET",body){
-  const r=await fetch("/api/languages"+path,{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const r=await fetch("/api/languages"+path,{method,cache:method==="GET"?"no-store":"default",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   if(r.status===401) sessionChanged();
   if(!r.ok){const data=await r.json();throw Error(typeof data.detail==="string"?data.detail:data.detail.map(e=>e.loc.at(-1)+" — "+e.msg).join(". "))}
   return r.status===204?null:r.json();
@@ -292,7 +292,7 @@ init().catch(err=>{main.textContent="Could not load the workspace. "+err.message
 
 // Refresh visible Anki data while the learner is studying on another device.
 let updatingAnki = false;
-setInterval(async () => {
+async function refreshAnki() {
   if (document.hidden || dialog.open || !lang || !anki?.linked || updatingAnki) return;
   const current = version;
   updatingAnki = true;
@@ -312,4 +312,6 @@ setInterval(async () => {
   } finally {
     updatingAnki = false;
   }
-}, 30000);
+}
+setInterval(refreshAnki, 10000);
+document.addEventListener("visibilitychange", refreshAnki);
