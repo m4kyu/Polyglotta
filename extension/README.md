@@ -17,8 +17,8 @@ The extension stores its device credential, video history and pending time in th
 
 ## Study a sentence
 
-Start Ollama on your computer at `http://127.0.0.1:11434` and install a multilingual model (for example, `ollama pull qwen2.5:7b`). If Ollama rejects the browser origin, add the popup's extension origin to `OLLAMA_ORIGINS` in the Ollama server environment and restart Ollama. Find the origin using `location.origin` in the extension popup's developer console.
+Pair the extension with Polyglotta. Set POLYGLOTTA_OLLAMA_URL on the backend to the Ollama address reachable from the web service. Native installs default to http://127.0.0.1:11434. Compose defaults to http://host.docker.internal:11434 for a host-published port. Use http://ollama:11434 when both services share a Docker network and the Ollama service is named ollama.
 
-Open the popup, load installed models, choose a model and native language, and save the settings. On a captioned YouTube video, use **Study sentence** or **Alt+Shift+L**. Remap the shortcut in your browser's extension shortcut settings. Click a word or drag across a phrase (keyboard users can use Shift with the arrow keys), then choose **Translate selection**. The extension sends the selection and sentence to your local Ollama instance.
+Open the popup, load installed models, choose a model and native language, and save the settings. On a captioned YouTube video, use **Study sentence** or **Alt+Shift+L**. Remap the shortcut in your browser's extension shortcut settings. Click a word or drag across a phrase (keyboard users can use Shift with the arrow keys), then choose **Translate selection**. The extension sends the selection and sentence to your paired Polyglotta server, which calls Ollama.
 
 The examples are for reading. Choose one or two direct translations for the back of the card. To save it, pair your account and map a deck under the language's Anki settings in Polyglotta. Choose the journal language and deck, then **Add to Anki**. Polyglotta queues the card for its Anki worker. Sync Anki to review it. **Resume** closes the panel and continues playback.

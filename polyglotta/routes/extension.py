@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 
+from ..services import ollama
 from ..db_session import DB
 from ..models import Account, Activity, Card, Language
 from ..schemas import CardText, LanguageRead, Title
@@ -17,7 +18,7 @@ from .anki import export_decks, queue_card
 
 router = APIRouter(prefix="/api/extension", tags=["Browser extension"])
 HexSecret = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
-DEVICE_WRITES = {"/api/extension/exchange", "/api/extension/sync", "/api/extension/disconnect", "/api/extension/cards"}
+DEVICE_WRITES = {"/api/extension/exchange", "/api/extension/sync", "/api/extension/disconnect", "/api/extension/cards", "/api/extension/translate"}
 
 
 class Approval(BaseModel):
@@ -159,3 +160,15 @@ def study_card(data: StudyCard, connection: Device, db: DB):
     state = queue_card(db, card, data.deck, guid, include_source=False)
     db.commit()
     return {"state": state}
+
+
+@router.get("/models", response_model=list[str])
+def study_models(connection: Device, db: DB):
+    db.close()
+    return ollama.models()
+
+
+@router.post("/translate", response_model=ollama.Translation)
+def translate_selection(data: ollama.TranslationRequest, connection: Device, db: DB):
+    db.close()
+    return ollama.translate(data)

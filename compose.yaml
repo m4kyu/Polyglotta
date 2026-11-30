@@ -5,10 +5,13 @@ services:
       target: web
     restart: unless-stopped
     environment:
+      POLYGLOTTA_OLLAMA_URL: ${POLYGLOTTA_OLLAMA_URL:-http://host.docker.internal:11434}
       POLYGLOTTA_DB: /var/lib/polyglotta/polyglotta.sqlite3
       POLYGLOTTA_ANKI_SOCKET: /run/polyglotta/provision.sock
       POLYGLOTTA_ORIGIN: ${POLYGLOTTA_ORIGIN:-http://127.0.0.1:8000}
       POLYGLOTTA_ANKI_URL: ${POLYGLOTTA_ANKI_URL:-http://127.0.0.1:8081/}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - journal:/var/lib/polyglotta
       - provisioning:/run/polyglotta:ro

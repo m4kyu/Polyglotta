@@ -20,7 +20,10 @@ function heardSentence(events, milliseconds, language) {
 function studyAnswer(reply) {
   const candidates = Array.isArray(reply?.translations) ? reply.translations : [reply?.translation];
   const translations = candidates.filter(word => typeof word === "string")
-    .map(word => word.trim()).filter(word => /^[\p{L}\p{M}]+(?:[-’'ʼ][\p{L}\p{M}]+)*$/u.test(word));
+    .map(word => word.trim().replace(/\s+/gu, " ")).filter(choice => {
+      const words = choice.split(" ");
+      return words.length <= 2 && words.every(word => /^[\p{L}\p{M}]+(?:[-’'ʼ][\p{L}\p{M}]+)*$/u.test(word));
+    });
   if (!translations.length || !Array.isArray(reply?.examples) ||
       !reply.examples.every(example => typeof example?.source === "string" && typeof example.native === "string")) {
     throw Error("Missing translation choices or examples. Reload Polyglotta in your browser, refresh this YouTube tab, and translate again.");
@@ -137,7 +140,7 @@ function studyAnswer(reply) {
         source.href = "https://www.youtube.com/watch?v=" + video + "&t=" + seconds + "s";
         source.target = "_blank";
         source.rel = "noopener";
-        result.replaceChildren(element("strong",phrase),choices,element("strong","Examples"),...examples,source);
+        result.replaceChildren(element("strong",phrase),choices,...(examples.length ? [element("strong","Examples"),...examples] : []),source);
         if (result.isConnected) await showDecks(result,code,{front:phrase,video,seconds,request_id:crypto.randomUUID()},choices);
       } catch (e) { result.textContent = e.message; }
     });

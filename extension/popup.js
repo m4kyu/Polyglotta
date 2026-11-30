@@ -69,17 +69,12 @@ ext.storage.local.get(["native","model"]).then(settings => {
 });
 el("models").onclick = async () => {
   try {
-    const allowed = await ext.permissions.request({origins:["http://127.0.0.1/*"]});
-    if (!allowed) throw Error("Allow local access to use Ollama.");
-    const response = await fetch("http://127.0.0.1:11434/api/tags", {signal:AbortSignal.timeout(5000), redirect:"error"});
-    if (response.status === 403) throw Error("Allow this extension origin in OLLAMA_ORIGINS.");
-    if (!response.ok) throw Error("Ollama returned " + response.status);
-    const {models} = await response.json();
+    const models = await send("models");
     if (!models.length) throw Error("Install a local model with ollama pull, then load models again.");
     const current = el("model").value;
-    el("model").replaceChildren(...models.map(m => new Option(m.name, m.name, false, m.name === current)));
+    el("model").replaceChildren(...models.map(m => new Option(m, m, false, m === current)));
     el("message").textContent = "";
-  } catch (error) { el("message").textContent = error instanceof TypeError ? "Cannot reach Ollama on port 11434." : error.message; }
+  } catch (error) { el("message").textContent = error.message; }
 };
 el("study-settings").onsubmit = async event => {
   event.preventDefault();

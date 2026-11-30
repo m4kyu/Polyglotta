@@ -113,3 +113,61 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual(save(language_id=self.language("Spanish")).status_code, 404)
         self.client.post("/api/extension/disconnect", headers=headers).raise_for_status()
         self.assertEqual(save().status_code, 401)
+
+    def test_paired_study_with_ollama(self):
+        import json
+        headers = {**self.external, "Authorization": "Bearer " + self.exchange(
+            self.code(), self.verifier).json()["token"]}
+        data = dict(model="local", native="English", code="fr", phrase="salut", sentence="Salut !")
+        path = "/api/extension/translate"
+        self.assertEqual(self.client.post(path, headers=self.external, json=data).status_code, 401)
+        self.assertEqual(self.client.get("/api/extension/models").status_code, 401)
+        with patch("polyglotta.services.ollama.request") as request:
+            request.return_value = {"models": [{"name": "local"}]}
+            self.assertEqual(self.client.get("/api/extension/models", headers=headers).json(), ["local"])
+            examples = [{"source": "Elle me dit salut.", "native": "She says hi to me."}, {"source": "Salut Paul.", "native": "Hi Paul."}]
+            def generate(route, payload):
+                self.assertEqual(route, "/api/chat")
+                self.assertEqual(json.loads(payload["messages"][1]["content"])["sentence"], "Salut !")
+                with self.engine.begin() as db:
+                    db.exec_driver_sql("UPDATE extension_codes SET expires=0 WHERE 0")
+                return {"message": {"content": json.dumps({"translations": ["hi", "Hi", "hey there"],
+                                                            "examples": examples})}}
+            request.side_effect = generate
+            self.assertEqual(self.client.post(path, headers=headers, json=data).json(),
+                             {"translations": ["hi", "hey there"], "examples": examples})
+            request.side_effect = None
+            request.return_value = {}
+            self.assertEqual(self.client.post(path, headers=headers, json=data).status_code, 502)
+
+    def test_retry_phrase_only_answer_and_keep_usable_fields(self):
+        import json
+        from polyglotta.services import ollama
+        data = ollama.TranslationRequest(model="local", native="English", code="de",
+                                         phrase="unterwegs", sentence="Wir sind unterwegs.")
+        def reply(words, examples):
+            return {"message": {"content": json.dumps({"translations": words, "examples": examples})}}
+        with patch.object(ollama, "request", side_effect=[
+            reply(["on the way"], []),
+            reply([None, "Underway.", "en route"], [{"source": "Schon unterwegs?", "native": "Already on the way?"}, {}]),
+        ]) as generate:
+            answer = ollama.translate(data)
+            self.assertEqual(generate.call_count, 2)
+            self.assertEqual(answer.translations, ["Underway", "en route"])
+            self.assertEqual(len(answer.examples), 1)
+
+    def test_repeated_and_unrelated_examples_trigger_repair(self):
+        import json
+        from polyglotta.services import ollama
+        data = ollama.TranslationRequest(model="local", native="French", code="en",
+                                         phrase="rain", sentence="Heavy rain fell.")
+        def response(*sources):
+            return {"message": {"content": json.dumps({"translations": ["pluie"], "examples": [
+                {"source": s, "native": n} for s, n in sources]})}}
+        with patch.object(ollama, "request", side_effect=[
+            response(("I missed the train.", "Train."), ("Rain flooded the fields.", "Champs.")),
+            response(("Rain flooded the fields!", "Champs!"), ("Will rain delay our flight?", "Vol ?"))
+        ]):
+            answer = ollama.translate(data)
+            self.assertEqual([e.source for e in answer.examples],
+                             ["Rain flooded the fields.", "Will rain delay our flight?"])

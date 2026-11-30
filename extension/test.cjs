@@ -111,22 +111,21 @@ test("study sentence follows pause time, including offsets and unpunctuated frag
     assert.equal(bg.heardSentence(events,time,"fr"),expected);
 });
 
-test("local translation uses phrase context and validates example pairs", async () => {
+test("translation sends phrase context to the paired backend", async () => {
   const event = {addListener(){}};
   let answer = {translations:["underway","on the way","traveling","underway"],examples:[{source:"En route !",native:"Let's go!"},
     {source:"Je suis en route.",native:"I'm on my way."}]};
-  const bg = load("background.js",{AbortSignal,chrome:{storage:{local:{get:async()=>({native:"English",model:"local"})}},
+  const bg = load("background.js",{AbortSignal,chrome:{storage:{local:{get:async()=>({native:"English",model:"local",origin:"https://journal.test",token:"device"})}},
     runtime:{onMessage:event},tabs:{onRemoved:event},alarms:{get:async()=>true,onAlarm:event}},
     fetch:async(url,options)=>{
-      assert.equal(url,"http://127.0.0.1:11434/api/chat");
+      assert.equal(url,"https://journal.test/api/extension/translate");
+      assert.equal(options.headers.Authorization,"Bearer device");
       const body=JSON.parse(options.body);
-      assert.equal(JSON.parse(body.messages[1].content).phrase,"en route");
-      return {ok:true,json:async()=>({message:{content:JSON.stringify(answer)}})};
+      assert.equal(body.phrase,"en route");
+      return {ok:true,json:async()=>answer};
     }});
   const request={type:"study:translate",phrase:"en route",code:"fr",sentence:"Je suis en route."};
-  assert.deepEqual(Array.from((await bg.studyRequest(request,5)).translations),["underway","traveling"]);
-  answer.examples.pop();
-  await assert.rejects(bg.studyRequest(request,5),/incomplete translation/);
+  assert.deepEqual(Array.from((await bg.studyRequest(request,5)).translations),answer.translations);
 });
 
 test("caption lookup uses embedded transcript timestamps when timed text is empty", async () => {
@@ -163,7 +162,7 @@ test("study panel accepts old and new translation replies and explains missing c
     document:{addEventListener(){},querySelector:()=>null}, location:{pathname:"/"}, setInterval(){}});
   const examples = [{source:"Bonjour !",native:"Hello!"}];
   assert.deepEqual(Array.from(panel.studyAnswer({translation:"hello",examples}).translations),["hello"]);
-  assert.deepEqual(Array.from(panel.studyAnswer({translations:["hello","hi"],examples}).translations),["hello","hi"]);
+  assert.deepEqual(Array.from(panel.studyAnswer({translations:["hello","hey there"],examples}).translations),["hello","hey there"]);
   assert.throws(() => panel.studyAnswer({examples}),/Reload Polyglotta/);
   assert.throws(() => panel.studyAnswer({translation:"a whole sentence",examples}),/Reload Polyglotta/);
 });
