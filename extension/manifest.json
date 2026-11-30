@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "Polyglotta Immersion",
-  "version": "1.0.0",
-  "description": "Record YouTube listening time in your Polyglotta journal.",
+  "version": "1.1.1",
+  "description": "Study YouTube captions with local Ollama, save Anki cards, and track listening time.",
   "permissions": ["storage", "alarms", "scripting", "activeTab"],
   "host_permissions": ["https://www.youtube.com/*"],
   "optional_host_permissions": ["https://*/*", "http://127.0.0.1/*"],
+  "commands": {"study-sentence": {"suggested_key": {"default": "Alt+Shift+L"}, "description": "Study the last YouTube sentence"}},
   "action": {"default_popup": "popup.html"},
   "background": {"service_worker": "background.js"},
-  "content_scripts": [{"matches": ["https://www.youtube.com/*"], "js": ["tracker.js"]}]
+  "content_scripts": [{"matches": ["https://www.youtube.com/*"], "js": ["tracker.js", "study.js"]}]
 }

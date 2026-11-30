@@ -100,3 +100,70 @@ test("offline sync retains time and replays the same checkpoint after reconnect"
   assert.deepEqual(payloads[0],payloads[1]);
   assert.equal(payloads[0].seconds,80);
 });
+
+test("study sentence follows pause time, including offsets and unpunctuated fragments", () => {
+  const bg = load("study.js", {chrome:{runtime:{onMessage:{addListener(){}}}}, document:{
+    addEventListener(){},querySelector:()=>null}, location:{pathname:"/"}, setInterval(){}});
+  const events = [
+    {tStartMs:1000,segs:[{utf8:"Nous sommes"}]},
+    {tStartMs:1900,segs:[{utf8:"en route."},{tOffsetMs:900,utf8:" Il fait"},{tOffsetMs:1600,utf8:" beau."}]}];
+  for (const [time,expected] of [[500,""],[1100,"Nous sommes"],[2900,"Nous sommes en route."],[4000,"Il fait beau."]])
+    assert.equal(bg.heardSentence(events,time,"fr"),expected);
+});
+
+test("local translation uses phrase context and validates example pairs", async () => {
+  const event = {addListener(){}};
+  let answer = {translations:["underway","on the way","traveling","underway"],examples:[{source:"En route !",native:"Let's go!"},
+    {source:"Je suis en route.",native:"I'm on my way."}]};
+  const bg = load("background.js",{AbortSignal,chrome:{storage:{local:{get:async()=>({native:"English",model:"local"})}},
+    runtime:{onMessage:event},tabs:{onRemoved:event},alarms:{get:async()=>true,onAlarm:event}},
+    fetch:async(url,options)=>{
+      assert.equal(url,"http://127.0.0.1:11434/api/chat");
+      const body=JSON.parse(options.body);
+      assert.equal(JSON.parse(body.messages[1].content).phrase,"en route");
+      return {ok:true,json:async()=>({message:{content:JSON.stringify(answer)}})};
+    }});
+  const request={type:"study:translate",phrase:"en route",code:"fr",sentence:"Je suis en route."};
+  assert.deepEqual(Array.from((await bg.studyRequest(request,5)).translations),["underway","traveling"]);
+  answer.examples.pop();
+  await assert.rejects(bg.studyRequest(request,5),/incomplete translation/);
+});
+
+test("caption lookup uses embedded transcript timestamps when timed text is empty", async () => {
+  const event = {addListener(){}};
+  const video = "jNQXAC9IVRw";
+  const tracks = ["en","de"].map(languageCode=>({languageCode,baseUrl:"https://www.youtube.com/api/timedtext"}));
+  const player = {getPlayerResponse:()=>({videoDetails:{videoId:video},
+    captions:{playerCaptionsTracklistRenderer:{captionTracks:tracks}}})};
+  const data = {currentVideoEndpoint:{watchEndpoint:{videoId:video}},
+    transcriptSegmentViewModel:{timestamp:"1:04",simpleText:"The elephants."}};
+  const bg = load("background.js",{URL,AbortSignal,location:{origin:"https://www.youtube.com"},
+    document:{querySelector:selector=>selector==="ytd-watch-flexy"?{data}:player},
+    fetch:async()=>({ok:true,json:async()=>{throw Error("Empty track");}}),window:{},
+    chrome:{storage:{},tabs:{onRemoved:event},runtime:{onMessage:event},alarms:{get:async()=>true,onAlarm:event}}});
+  const result = await bg.readCaptions(video,0);
+  assert.equal(result.events[0].tStartMs,64000);
+  assert.equal(result.events[0].segs[0].utf8,"The elephants.");
+  assert.equal((await bg.readCaptions(video,1)).events,undefined);
+});
+
+test("study shortcut opens the active YouTube tab even without a tracking session", async () => {
+  let command, received;
+  const event = {addListener(){}};
+  load("background.js",{chrome:{commands:{onCommand:{addListener(fn){command=fn;}}},
+    storage:{},runtime:{onMessage:event},alarms:{get:async()=>true,onAlarm:event},
+    tabs:{onRemoved:event,query:async()=>[{id:17,url:"https://www.youtube.com/watch?v=jNQXAC9IVRw"}],
+      sendMessage:async(id,msg)=>{received=[id,msg.type];}}}});
+  await command("study-sentence");
+  assert.deepEqual(received,[17,"study-open"]);
+});
+
+test("study panel accepts old and new translation replies and explains missing choices", () => {
+  const panel = load("study.js", {chrome:{runtime:{onMessage:{addListener(){}}}},
+    document:{addEventListener(){},querySelector:()=>null}, location:{pathname:"/"}, setInterval(){}});
+  const examples = [{source:"Bonjour !",native:"Hello!"}];
+  assert.deepEqual(Array.from(panel.studyAnswer({translation:"hello",examples}).translations),["hello"]);
+  assert.deepEqual(Array.from(panel.studyAnswer({translations:["hello","hi"],examples}).translations),["hello","hi"]);
+  assert.throws(() => panel.studyAnswer({examples}),/Reload Polyglotta/);
+  assert.throws(() => panel.studyAnswer({translation:"a whole sentence",examples}),/Reload Polyglotta/);
+});

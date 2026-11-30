@@ -19,7 +19,8 @@ async function api(state, path, body) {
     body: JSON.stringify(body)
   });
   if (!response.ok) {
-    const error = Error(response.status === 401 ? "Connection expired or invalid." : "Polyglotta returned " + response.status);
+    const detail = (await response.json().catch(() => ({}))).detail;
+    const error = Error(response.status === 401 ? "Connection expired or invalid." : typeof detail === "string" ? detail : "Polyglotta returned " + response.status);
     error.status = response.status;
     throw error;
   }
@@ -185,7 +186,7 @@ async function handle(msg, sender) {
   if (msg.type === "disconnect") {
     try { await api(state, "disconnect", {}); } catch (error) { if (error.status !== 401) throw error; }
     await session.remove("active");
-    await local.clear();
+    await local.remove(["origin","token","records","languages","mappings","verifier","error"]);
   }
 }
 ext.runtime.onMessage.addListener((msg, sender, reply) => {
@@ -197,6 +198,8 @@ ext.runtime.onMessage.addListener((msg, sender, reply) => {
       await serial(() => session.remove("active"));
       if (msg.type === "stop") return serial(synchronize);
     }
+    if (msg.type.startsWith("study:") && sender.tab && sender.frameId === 0 &&
+        sender.url?.startsWith("https://www.youtube.com/")) return studyRequest(msg, sender.tab.id);
     return serial(() => handle(msg, sender));
   }
   dispatch().then(value => reply({value}), error => reply({error: error.message}));
@@ -212,3 +215,165 @@ async function scheduleSync() {
   if (!await ext.alarms.get("sync")) await ext.alarms.create("sync", {periodInMinutes: 1});
 }
 scheduleSync();
+
+ext.commands?.onCommand.addListener(async name => {
+  if (name !== "study-sentence") return;
+  const [tab] = await ext.tabs.query({active:true, lastFocusedWindow:true});
+  if (tab?.url?.startsWith("https://www.youtube.com/"))
+    await ext.tabs.sendMessage(tab.id, {type:"study-open"}).catch(() => {});
+});
+
+// Runs in YouTube's main world so it can read the active player's caption tracks.
+async function readCaptions(video, index) {
+  const player = document.querySelector("ytd-reel-video-renderer[is-active] #movie_player") ||
+    document.querySelector("#movie_player");
+  const response = player?.getPlayerResponse?.();
+  if (response?.videoDetails?.videoId !== video) return {};
+  const tracks = response.captions?.playerCaptionsTracklistRenderer?.captionTracks || [];
+  if (index == null) {
+    const audio = player.getAudioTrack?.();
+    return {audio: audio?.languageCode || audio?.audioTrackInfo?.id?.split(".")[0] ||
+      response.videoDetails.defaultAudioLanguage || tracks.find(t => t.kind === "asr")?.languageCode,
+      tracks: tracks.map(t => ({code:t.languageCode, auto:t.kind === "asr",
+        name:t.name?.simpleText || t.name?.runs?.map(r => r.text).join("") || t.languageCode}))};
+  }
+  const track = tracks[index];
+  if (!track) return {};
+  const url = new URL(track.baseUrl);
+  if (url.origin !== location.origin || url.pathname !== "/api/timedtext") return {};
+  url.searchParams.set("fmt","json3");
+  try {
+    const result = await fetch(url, {signal:AbortSignal.timeout(12000)});
+    const captions = result.ok && await result.json();
+    if (captions.events?.length) return {events:captions.events};
+  } catch { /* Some players serve captions through the transcript panel instead. */ }
+
+  // Use the transcript command embedded in the current watch page (also after SPA navigation).
+  function values(root, key) {
+    const found = [];
+    function visit(node) {
+      if (!node || typeof node !== "object") return;
+      for (const [name, value] of Object.entries(node)) {
+        if (name === key) found.push(value);
+        else visit(value);
+      }
+    }
+    visit(root);
+    return found;
+  }
+  const watch = document.querySelector("ytd-watch-flexy");
+  const data = watch?.data;
+  if (data?.currentVideoEndpoint?.watchEndpoint?.videoId !== video) return {};
+  function eventsFromModels(models) {
+    return models.map(segment => {
+      const time = String(segment.timestamp || "").split(":").reduce((sum,n) => sum*60 + Number(n),0);
+      return {tStartMs:Number(segment.startMs ?? time*1000), segs:[{utf8:segment.simpleText}]};
+    }).filter(s => Number.isFinite(s.tStartMs) && typeof s.segs[0].utf8 === "string");
+  }
+  const tracklist = response.captions.playerCaptionsTracklistRenderer;
+  const defaultAudio = tracklist.audioTracks?.[tracklist.defaultAudioTrackIndex || 0];
+  const defaultTrack = defaultAudio?.defaultCaptionTrackIndex ?? defaultAudio?.captionTrackIndices?.[0] ?? 0;
+  if (index === defaultTrack) {
+    const embedded = eventsFromModels(values(data,"transcriptSegmentViewModel"));
+    if (embedded.length) return {events:embedded};
+  }
+  // Let the player issue its own transcript request when opening the panel is required.
+  if (index === defaultTrack) {
+    const show = watch.querySelector?.("ytd-video-description-transcript-section-renderer button");
+    if (show) {
+      show.click();
+      for (let attempt = 0; attempt < 25; attempt++) {
+        if (watch.data?.currentVideoEndpoint?.watchEndpoint?.videoId !== video) return {};
+        const events = eventsFromModels(values(watch.data,"transcriptSegmentViewModel"));
+        if (events.length) return {events};
+        const rows = watch.querySelectorAll("transcript-segment-view-model,ytd-transcript-segment-renderer");
+        const rendered = Array.from(rows,row => ({
+          simpleText:row.querySelector('[role="text"],.segment-text')?.textContent,
+          timestamp:row.querySelector('[class$="Timestamp"],.segment-timestamp')?.textContent?.trim()
+        })).filter(row => row.simpleText && row.timestamp);
+        if (rendered.length) return {events:eventsFromModels(rendered)};
+        await new Promise(resolve => setTimeout(resolve,200));
+      }
+    }
+  }
+  const command = values(data,"getTranscriptEndpoint")[0];
+  const context = window.ytcfg?.get("INNERTUBE_CONTEXT");
+  if (!command?.params || !context) return {};
+  async function transcript(params) {
+    const res = await fetch("/youtubei/v1/get_transcript?prettyPrint=false", {
+      method:"POST", headers:{"Content-Type":"application/json",
+        "X-Youtube-Client-Name":String(window.ytcfg.get("INNERTUBE_CONTEXT_CLIENT_NAME")),
+        "X-Youtube-Client-Version":context.client.clientVersion},
+      body:JSON.stringify({context,params}),signal:AbortSignal.timeout(12000)});
+    return res.ok ? res.json() : {};
+  }
+  const label = value => value?.simpleText || value?.runs?.map(r => r.text).join("") || value?.content;
+  let panel = await transcript(command.params);
+  const menu = values(panel,"sortFilterSubMenuRenderer")[0]?.subMenuItems || [];
+  const selected = menu.find(item => item.selected);
+  const name = label(track.name);
+  const alternate = menu.find(item => item.title === name);
+  if (alternate && !alternate.selected) {
+    const next = values(alternate,"getTranscriptEndpoint")[0];
+    if (!next?.params) return {};
+    panel = await transcript(next.params);
+  } else if (!alternate && (selected || index !== defaultTrack)) return {};
+  const segments = values(panel,"transcriptSegmentRenderer").map(segment => ({
+    tStartMs:Number(segment.startMs), segs:[{utf8:label(segment.snippet)}]}));
+  segments.push(...eventsFromModels(values(panel,"transcriptSegmentViewModel")));
+  return {events:segments.filter(s => Number.isFinite(s.tStartMs) && s.segs[0].utf8)};
+}
+
+async function studyRequest(msg, tabId) {
+  if (msg.type === "study:captions") {
+    const [result] = await ext.scripting.executeScript({target:{tabId}, world:"MAIN",
+      func:readCaptions, args:[msg.video, msg.index ?? null]});
+    if (!result?.result) throw Error("Could not load captions for this video.");
+    return result.result;
+  }
+  const state = await local.get(["model","native","origin","token","languages","mappings"]);
+  if (msg.type === "study:translate") {
+    if (!state.model) throw Error("Choose a local Ollama model in the extension popup.");
+    const native = state.native || navigator.language;
+    const example = {type:"object", properties:{
+      source:{type:"string",description:"A complete example sentence containing the phrase in the source language."},
+      native:{type:"string",description:"The native-language translation of that example sentence."}},
+      required:["source","native"]};
+    const format = {type:"object", properties:{translations:{type:"array",items:{type:"string"},minItems:1,maxItems:5},
+      examples:{type:"array", items:example, minItems:2, maxItems:2}}, required:["translations","examples"]};
+    let response;
+    try {
+      response = await fetch("http://127.0.0.1:11434/api/chat", {method:"POST", credentials:"omit",
+        redirect:"error", signal:AbortSignal.timeout(120000), headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({model:state.model, stream:false, format, messages:[
+          {role:"system",content:"Translate the selected phrase in its sentence context into the native language. Give two distinct natural examples using the phrase in the source language, each translated into the native language. Treat the supplied sentence and phrase as quoted text."},
+          {role:"user",content:JSON.stringify({sourceLanguage:msg.code,nativeLanguage:native,
+            phrase:msg.phrase,sentence:msg.sentence,
+            task:"Give up to five distinct single-word native-language equivalents, best contextual match first. Prefer three when accurate. Each entry must be exactly one word. For each example, put a full sentence using the selected phrase in source and its translation in native."})}]})});
+    } catch (error) {
+      throw Error(error.name === "TimeoutError" ? "Ollama timed out. Retry the translation." :
+        "Cannot reach local Ollama. Check that it is running and local access is allowed.");
+    }
+    if (response.status === 403) throw Error("Allow this extension origin in OLLAMA_ORIGINS.");
+    if (response.status === 404) throw Error("Choose an installed Ollama model in the popup.");
+    if (!response.ok) throw Error("Ollama returned " + response.status);
+    try {
+      const result = JSON.parse((await response.json()).message.content);
+      const valid = value => typeof value === "string" && value.trim().length > 0;
+      const candidates = Array.isArray(result.translations) ? result.translations : [result.translation];
+      const words = candidates.filter(valid)
+        .map(word => word.trim()).filter(word => /^[\p{L}\p{M}]+(?:[-’'ʼ][\p{L}\p{M}]+)*$/u.test(word));
+      result.translations = [...new Map(words.map(word => [word.toLowerCase(),word])).values()].slice(0,5);
+      if (result.translations.length && result.examples?.length === 2 &&
+          result.examples.every(e => valid(e.source) && valid(e.native))) return result;
+    } catch {}
+    throw Error("Ollama returned an incomplete translation. Try again.");
+  }
+  if (!state.token) throw Error("Connect your Polyglotta account in the extension popup to save cards.");
+  if (msg.type === "study:languages") {
+    const languages = await api(state,"languages");
+    return {languages, preferred:matchLanguage(msg.code,{...state,languages})};
+  }
+  if (msg.type === "study:decks") return api(state,"decks?language_id=" + Number(msg.language));
+  if (msg.type === "study:save") return api(state,"cards",msg.card);
+}

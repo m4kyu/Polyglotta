@@ -126,17 +126,27 @@ def map_decks(language_id: LanguageID, data: DeckSelection, user: User, db: DB):
 @router.post("/languages/{language_id}/cards/{card_id}/anki", status_code=202)
 def send(language_id: LanguageID, card_id: int, data: Destination, user: User, db: DB):
     card = scoped_entry(db, Card, card_id, language_id)
+    decks = export_decks(db, user, language_id)
+    if data.deck not in {deck["id"] for deck in decks}:
+        raise HTTPException(409, "Select a mapped deck.")
+    state = queue_card(db, card, data.deck, uuid.uuid4().hex)
+    db.commit()
+    return {"state": state}
+
+
+def export_decks(db, user, language_id):
     link = connection(db, user)
     if not link or not link["snapshot"] or link["paused"]:
         raise HTTPException(409, "Check your Anki connection before exporting.")
     decks = json.loads(link["snapshot"])["decks"]
-    if assignments(db, user, decks)[1].get(data.deck) != language_id:
-        raise HTTPException(409, "Select a mapped deck.")
+    owners = assignments(db, user, decks)[1]
+    return [deck for deck in decks if owners.get(deck["id"]) == language_id]
+
+
+def queue_card(db, card, deck, guid, *, include_source=True):
     db.execute(text("""INSERT INTO anki_exports(card_id,guid,deck,front,back,url)
         VALUES(:id,:guid,:deck,:front,:back,:url) ON CONFLICT(card_id) DO UPDATE
         SET deck=excluded.deck,state='Queued' WHERE state='Check deck or note type'"""),
-        {"id": card_id, "guid": uuid.uuid4().hex, "deck": data.deck,
-         "front": card.front, "back": card.back, "url": card.url})
-    state = db.scalar(text("SELECT state FROM anki_exports WHERE card_id=:id"), {"id": card_id})
-    db.commit()
-    return {"state": state}
+        {"id": card.id, "guid": guid, "deck": deck,
+         "front": card.front, "back": card.back, "url": card.url if include_source else None})
+    return db.scalar(text("SELECT state FROM anki_exports WHERE card_id=:id"), {"id": card.id})

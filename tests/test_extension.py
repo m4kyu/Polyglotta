@@ -86,3 +86,30 @@ class ExtensionTests(unittest.TestCase):
         self.register("other")
         payload["language_id"] = self.language("Korean")
         self.assertEqual(sync(4, 150).status_code, 404)
+
+    def test_study_card_queues_once_in_owned_deck(self):
+        token = self.exchange(self.code(), self.verifier).json()["token"]
+        headers = {**self.external, "Authorization": "Bearer " + token}
+        lang = self.language("French")
+        with self.engine.begin() as db:
+            db.exec_driver_sql("""INSERT INTO anki_links(account_id,generation,snapshot)
+                SELECT account_id,'gen','{"decks":[{"id":7,"name":"French"}]}'
+                FROM languages WHERE id=?""", (lang,))
+            db.exec_driver_sql("INSERT INTO anki_maps VALUES (?,7)", (lang,))
+        decks = self.client.get(f"/api/extension/decks?language_id={lang}", headers=headers)
+        self.assertEqual(decks.json(), [{"id": 7, "name": "French"}])
+        card = dict(language_id=lang, deck=7, request_id=str(uuid.uuid4()), video="jNQXAC9IVRw",
+                    seconds=8, front="en route", back="traveling, underway")
+        def save(**changes):
+            return self.client.post("/api/extension/cards", json={**card, **changes}, headers=headers)
+        self.assertEqual(save(deck=99).status_code, 409)
+        self.assertEqual(save().json(), {"state": "Queued"})
+        self.assertEqual(save().status_code, 202)
+        with self.engine.connect() as db:
+            rows = db.exec_driver_sql("SELECT front,back,url,deck FROM anki_exports").all()
+            self.assertEqual(rows, [(card["front"], card["back"], None, 7)])
+            self.assertEqual(db.exec_driver_sql("SELECT count(*) FROM cards WHERE language_id=?", (lang,)).scalar(), 1)
+        self.register("other")
+        self.assertEqual(save(language_id=self.language("Spanish")).status_code, 404)
+        self.client.post("/api/extension/disconnect", headers=headers).raise_for_status()
+        self.assertEqual(save().status_code, 401)

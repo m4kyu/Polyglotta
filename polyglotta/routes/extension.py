@@ -1,22 +1,23 @@
-"""Cookie-authorized pairing and bearer-only playback synchronization."""
+"""Cookie-authorized pairing and device-authenticated journal and Anki access."""
 import secrets
 import time
 from datetime import date
 from typing import Annotated
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 
 from ..db_session import DB
-from ..models import Activity, Language
-from ..schemas import LanguageRead, Title
+from ..models import Account, Activity, Card, Language
+from ..schemas import CardText, LanguageRead, Title
 from ..security import User, digest
+from .anki import export_decks, queue_card
 
 router = APIRouter(prefix="/api/extension", tags=["Browser extension"])
 HexSecret = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
-DEVICE_WRITES = {"/api/extension/exchange", "/api/extension/sync", "/api/extension/disconnect"}
+DEVICE_WRITES = {"/api/extension/exchange", "/api/extension/sync", "/api/extension/disconnect", "/api/extension/cards"}
 
 
 class Approval(BaseModel):
@@ -115,3 +116,46 @@ def sync(data: Playback, connection: Device, db: DB):
         seconds=excluded.seconds, activity_id=excluded.activity_id"""),
         {**params, "activity": activity.id if activity else None})
     db.commit()
+
+
+class StudyCard(BaseModel):
+    request_id: UUID
+    language_id: int
+    deck: int
+    front: CardText
+    back: CardText
+    video: str = Field(pattern=r"^[A-Za-z0-9_-]{11}$")
+    seconds: int = Field(ge=0)
+
+
+def study_owner(db, connection, language_id):
+    owner = db.get(Account, connection[0])
+    language = db.get(Language, language_id)
+    if not language or language.account_id != owner.id:
+        raise HTTPException(404, "Language unavailable.")
+    return owner
+
+
+@router.get("/decks")
+def study_decks(language_id: int, connection: Device, db: DB):
+    owner = study_owner(db, connection, language_id)
+    return export_decks(db, owner, language_id)
+
+
+@router.post("/cards", status_code=202)
+def study_card(data: StudyCard, connection: Device, db: DB):
+    owner = study_owner(db, connection, data.language_id)
+    guid = uuid5(NAMESPACE_URL, f"polyglotta:study:{owner.id}:{data.request_id}").hex
+    existing = db.scalar(text("SELECT state FROM anki_exports WHERE guid=:guid"), {"guid": guid})
+    if existing:
+        return {"state": existing}
+    decks = export_decks(db, owner, data.language_id)
+    if data.deck not in {deck["id"] for deck in decks}:
+        raise HTTPException(409, "Select a mapped deck.")
+    card = Card(language_id=data.language_id, front=data.front, back=data.back,
+                url=f"https://www.youtube.com/watch?v={data.video}&t={data.seconds}s")
+    db.add(card)
+    db.flush()
+    state = queue_card(db, card, data.deck, guid, include_source=False)
+    db.commit()
+    return {"state": state}

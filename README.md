@@ -55,7 +55,7 @@ Open http://127.0.0.1:8000 and create an account, then select **Add language**. 
 
 SQLite stores your records in `data/polyglotta.sqlite3`. Set `POLYGLOTTA_DB` to use another database path. The browser remembers each profile’s active language. Open **Account** to sign out or permanently delete your profile with your current password. Use a password manager to retain your credentials. This release has no password reset flow.
 
-## Track YouTube with the browser extension
+## Study and track YouTube with the browser extension
 
 Run `python3 extension/package.py` from the checkout. In Chrome or Edge, enable Developer mode on the extensions page and load `extension/dist/chromium` as an unpacked extension. In Firefox 140+, open `about:debugging#/runtime/this-firefox` and load `extension/dist/firefox/manifest.json` as a temporary add-on.
 
@@ -63,6 +63,8 @@ Run `python3 extension/package.py` from the checkout. In Chrome or Edge, enable 
 2. Click **Connect account**. Sign in to Polyglotta if prompted, then return to the approval tab and click **Approve connection**.
 3. Copy the code displayed below the button, paste it into the extension’s **Approval code** field, and click **Finish connecting** within five minutes.
 4. Open YouTube, play a video, and click **Start tracking** in the extension. Choose a journal language in the popup if the extension cannot match the audio language.
+
+Use **Study sentence** or **Alt+Shift+L** to pause a captioned video and select a word or phrase. Choose an installed local Ollama model and your native language in the popup for translations and usage examples. **Add to Anki** queues the previewed card in your mapped deck.
 
 Tracking follows playback in one YouTube tab and saves the title, link, and completed minutes to your journal. Pending recordings sync when the server is reachable. See the [extension guide](extension/README.md) for details.
 
