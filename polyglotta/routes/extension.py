@@ -168,7 +168,11 @@ def study_models(connection: Device, db: DB):
     return ollama.models()
 
 
-@router.post("/translate", response_model=ollama.Translation)
+@router.post("/translate", response_model=ollama.Translation | ollama.UsageExamples)
 def translate_selection(data: ollama.TranslationRequest, connection: Device, db: DB):
     db.close()
+    if data.mode == "translation":
+        return ollama.equivalents(data)
+    if data.mode == "examples":
+        return ollama.usage_examples(data)
     return ollama.translate(data)

@@ -93,7 +93,7 @@ class ExtensionTests(unittest.TestCase):
         lang = self.language("French")
         with self.engine.begin() as db:
             db.exec_driver_sql("""INSERT INTO anki_links(account_id,generation,snapshot)
-                SELECT account_id,'gen','{"decks":[{"id":7,"name":"French"}]}'
+                SELECT account_id,'gen','{"today":"2026-11-30","decks":[{"id":7,"name":"French"}]}'
                 FROM languages WHERE id=?""", (lang,))
             db.exec_driver_sql("INSERT INTO anki_maps VALUES (?,7)", (lang,))
         decks = self.client.get(f"/api/extension/decks?language_id={lang}", headers=headers)
@@ -105,6 +105,13 @@ class ExtensionTests(unittest.TestCase):
         self.assertEqual(save(deck=99).status_code, 409)
         self.assertEqual(save().json(), {"state": "Queued"})
         self.assertEqual(save().status_code, 202)
+        import time
+        now = int(time.time())
+        endpoint = f"/api/languages/{lang}/anki"
+        stats = self.client.get(endpoint, params={"day_start":now-60, "day_end":now+60}).json()
+        self.assertEqual((stats["saved_words"], stats["extension_today"]), (1, 1))
+        older = self.client.get(endpoint, params={"day_start":0, "day_end":now-60}).json()
+        self.assertEqual(older["extension_today"], 0)
         with self.engine.connect() as db:
             rows = db.exec_driver_sql("SELECT front,back,url,deck FROM anki_exports").all()
             self.assertEqual(rows, [(card["front"], card["back"], None, 7)])
@@ -136,6 +143,14 @@ class ExtensionTests(unittest.TestCase):
             request.side_effect = generate
             self.assertEqual(self.client.post(path, headers=headers, json=data).json(),
                              {"translations": ["hi", "hey there"], "examples": examples})
+            request.reset_mock()
+            self.assertEqual(self.client.post(path, headers=headers, json={**data, "mode": "translation"}).json(),
+                             {"translations": ["hi", "hey there"], "examples": []})
+            request.assert_called_once()
+            request.reset_mock()
+            self.assertEqual(self.client.post(path, headers=headers, json={**data, "mode": "examples"}).json(),
+                             {"examples": examples})
+            request.assert_called_once()
             request.side_effect = None
             request.return_value = {}
             self.assertEqual(self.client.post(path, headers=headers, json=data).status_code, 502)

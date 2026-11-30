@@ -138,9 +138,10 @@ test("translation sends phrase context to the paired backend", async () => {
       assert.equal(options.headers.Authorization,"Bearer device");
       const body=JSON.parse(options.body);
       assert.equal(body.phrase,"en route");
+      assert.equal(body.mode,"translation");
       return {ok:true,json:async()=>answer};
     }});
-  const request={type:"study:translate",phrase:"en route",code:"fr",sentence:"Je suis en route."};
+  const request={type:"study:translate",phrase:"en route",code:"fr",sentence:"Je suis en route.",mode:"translation"};
   assert.deepEqual(Array.from((await bg.studyRequest(request,5)).translations),answer.translations);
 });
 

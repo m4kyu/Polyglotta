@@ -1,0 +1,14 @@
+{
+	auto_https disable_redirects
+	default_sni {$POLYGLOTTA_LAN_IP}
+}
+
+https://{$POLYGLOTTA_LAN_IP} {
+	tls internal
+	reverse_proxy web:8000
+}
+
+https://{$POLYGLOTTA_LAN_IP}:8443 {
+	tls internal
+	reverse_proxy sync-proxy:8081
+}

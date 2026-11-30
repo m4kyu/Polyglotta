@@ -340,7 +340,8 @@ async function studyRequest(msg, tabId) {
     if (!state.token) throw Error("Connect your Polyglotta account to translate.");
     if (!state.model) throw Error("Choose an Ollama model in the extension popup.");
     return api(state,"translate",{model:state.model,native:state.native || navigator.language,
-      code:msg.code,phrase:msg.phrase,sentence:msg.sentence},370000);
+      code:msg.code,phrase:msg.phrase,sentence:msg.sentence,mode:msg.mode},
+      msg.mode === "examples" ? 125000 : msg.mode === "translation" ? 245000 : 370000);
   }
   if (!state.token) throw Error("Connect your Polyglotta account in the extension popup to save cards.");
   if (msg.type === "study:languages") {

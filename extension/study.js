@@ -351,7 +351,7 @@ const studyStyles = `
     void loadLanguages();
   }
 
-  function showAnswer(result, answer, phrase, code, video, seconds) {
+  function showAnswer(result, answer, phrase, sentence, code, video, seconds) {
     const heading = directional("h3", phrase, "phrase", code);
     const choices = element("fieldset", "", "choices");
     choices.append(element("legend", "Choose one or two translations"));
@@ -377,15 +377,46 @@ const studyStyles = `
     }
     anki.append(element("h4", "Anki card"), preview);
     result.replaceChildren(heading, choices, anki);
-    if (answer.examples.length) {
-      const examples = element("details", "", "examples");
-      examples.append(element("summary", "Examples"));
-      for (const example of answer.examples) {
+    const examples = element("details", "", "examples");
+    const exampleList = element("div");
+    const feedback = status();
+    examples.append(element("summary", "Examples"), exampleList, feedback);
+    result.append(examples);
+    function renderExamples(entries) {
+      for (const example of entries) {
         const pair = element("div", "", "example");
         pair.append(directional("p", example.source, "", code), directional("p", example.native, "muted"));
-        examples.append(pair);
+        exampleList.append(pair);
       }
-      result.append(examples);
+    }
+    if (answer.examples.length) {
+      renderExamples(answer.examples);
+    } else {
+      async function loadExamples() {
+        if (!examples.isConnected) return;
+        exampleList.replaceChildren();
+        showStatus(feedback, "Loading examples…");
+        try {
+          const reply = await send("translate", {phrase, sentence, code, mode: "examples"});
+          if (!examples.isConnected) return;
+          const entries = reply?.examples;
+          if (!Array.isArray(entries) || !entries.length ||
+              !entries.every(example => typeof example?.source === "string" && typeof example.native === "string")) {
+            throw Error("No usage examples were available.");
+          }
+          showStatus(feedback, "");
+          renderExamples(entries);
+        } catch (error) {
+          if (!examples.isConnected) return;
+          showStatus(feedback, error.message, "error");
+          exampleList.append(button("Retry examples", loadExamples));
+        }
+      }
+      examples.ontoggle = () => {
+        if (!examples.open) return;
+        examples.ontoggle = null;
+        void loadExamples();
+      };
     }
     const source = element("a", "Open subtitle in YouTube", "source");
     source.href = "https://www.youtube.com/watch?v=" + video + "&t=" + seconds + "s";
@@ -418,10 +449,10 @@ const studyStyles = `
       output.replaceChildren();
       showStatus(feedback, "Analyzing the selection…");
       try {
-        const answer = studyAnswer(await send("translate", {phrase: selection, sentence, code}));
+        const answer = studyAnswer(await send("translate", {phrase: selection, sentence, code, mode: "translation"}));
         if (request !== translationRequest || !container.isConnected) return;
         showStatus(feedback, "");
-        showAnswer(output, answer, selection, code, video, seconds);
+        showAnswer(output, answer, selection, sentence, code, video, seconds);
       } catch (error) {
         if (request === translationRequest && container.isConnected) {
           showStatus(feedback, error.message, "error");
