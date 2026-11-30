@@ -65,6 +65,7 @@ class Card(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     language_id: Mapped[int] = mapped_column(ForeignKey("languages.id", ondelete="CASCADE"))
+    extension_saved_at: Mapped[int | None]
     front: Mapped[str] = mapped_column(Text)
     back: Mapped[str] = mapped_column(Text)
     url: Mapped[str | None] = mapped_column(Text)

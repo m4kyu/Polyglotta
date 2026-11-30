@@ -153,7 +153,7 @@ def study_card(data: StudyCard, connection: Device, db: DB):
     decks = export_decks(db, owner, data.language_id)
     if data.deck not in {deck["id"] for deck in decks}:
         raise HTTPException(409, "Select a mapped deck.")
-    card = Card(language_id=data.language_id, front=data.front, back=data.back,
+    card = Card(extension_saved_at=int(time.time()), language_id=data.language_id, front=data.front, back=data.back,
                 url=f"https://www.youtube.com/watch?v={data.video}&t={data.seconds}s")
     db.add(card)
     db.flush()

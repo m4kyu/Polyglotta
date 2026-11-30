@@ -44,9 +44,51 @@ function comparisonBars(items) {
     <b>${display}</b></div>`).join("");
 }
 
+function wordRing(states) {
+  const colors = ["#7487a8","#da993e","#44836a","#c16b60","#807687"];
+  const total = states.reduce((sum,item)=>sum+item.value,0);
+  let end = 0;
+  const stops = states.map(({value},i)=>{
+    const start = end;
+    end += total ? 100*value/total : 0;
+    return colors[i]+" "+start+"% "+end+"%";
+  });
+  const fill = total ? "conic-gradient("+stops.join(",")+")" : "var(--line)";
+  return `<div class="word-ring" aria-hidden="true" style="background:${fill}"></div>
+    <ul class="word-states">${states.map(({label,display},i)=>`<li><i style="background:${colors[i]}"></i>${label} · ${display}</li>`).join("")}</ul>`;
+}
+
+function vocabularyPanels(info, days) {
+  const data = info?.vocabulary;
+  const today = metric("Added today through the extension",count(info?.extension_today ?? 0));
+  if (!data) {
+    const saved = info?.saved_words ?? 0;
+    return `<div class="anki-charts"><section class="panel"><h2>Vocabulary</h2><div class="anki-summary">
+      ${metric("Total words saved in Polyglotta",count(saved))}${today}</div></section>
+      <section class="panel"><h2>Current word states</h2>${wordRing([{label:"Unknown",value:0,display:count(saved)}])}
+      <p class="sub">Anki has not reported collection totals or learning states for these words.</p></section></div>`;
+  }
+  const daily = Object.entries(data.additions).slice(-days);
+  const added = daily.reduce((sum, [,n]) => sum+n, 0);
+  const peak = Math.max(1, ...daily.map(([,n]) => n));
+  const bars = daily.map(([day,n]) => {
+    const label = day+" · "+count(n)+" added";
+    return `<div class="anki-day" tabindex="0" title="${label}" aria-label="${label}"><i class="rating-2" style="height:${100*n/peak}%"></i></div>`;
+  }).join("");
+  const states = ["New","Learning","Review","Relearning","Suspended"].map(label => {
+    const value = data.states[label];
+    return {label, value, display:count(value)+" · "+(data.total ? Math.round(100*value/data.total) : 0)+"%", color:""};
+  });
+  return `<div class="anki-charts"><section class="panel"><h2>Vocabulary growth</h2><div class="anki-summary">
+    ${metric("Total words in Anki",count(data.total))}${today}${metric("Added in "+days+" days",count(added))}</div>
+    <div class="anki-bars" data-days="${days}">${bars}</div><div class="anki-axis"><small>${daily[0][0]}</small><small>${daily.at(-1)[0]}</small></div></section>
+    <section class="panel"><h2>Current word states</h2>${wordRing(states)}
+    <p class="sub">Each note counts once. Across its mapped cards, relearning takes priority, followed by learning, review and new. A word is suspended when all its mapped cards are suspended.</p></section></div>`;
+}
+
 export function analyticsPanel(info, escape, action, days) {
   const trend = progressPanel(info, escape, action, days);
-  if (!info?.updated || !info.mapped?.length) return trend;
+  if (!info?.updated || !info.mapped?.length) return vocabularyPanels(info,days)+trend;
 
   const series = Object.entries(info.days).slice(-days);
   const totals = [0, 0, 0, 0];
@@ -87,7 +129,7 @@ export function analyticsPanel(info, escape, action, days) {
     ${metric("Study time",studyTime(millis))}
     ${metric("Time per answer",reviews ? (millis/reviews/1000).toFixed(1)+"s" : "—")}
     ${metric("Longest streak",longest+" days")}
-  </section>${trend}
+  </section>${vocabularyPanels(info, days)}${trend}
   <div class="anki-charts"><section class="panel"><h2>Answer distribution</h2>${comparisonBars(ratingBars)}</section>
     <section class="panel"><h2>Reviews by weekday</h2><p class="sub">Daily average, including days off</p>${comparisonBars(weeklyBars)}</section></div>
   <section class="panel"><h2>Study calendar</h2><p class="sub">${active} active days${best.reviews ? " · Peak of "+count(best.reviews)+" reviews on "+best.day : " · No reviews in this period"}</p>

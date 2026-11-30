@@ -77,10 +77,15 @@ def assignments(db, user, decks):
 
 
 @router.get("/languages/{language_id}/anki")
-def progress(language_id: LanguageID, user: User, db: DB, days: int = Query(7, ge=1, le=180)):
+def progress(language_id: LanguageID, user: User, db: DB, days: int = Query(7, ge=1, le=180),
+             day_start: int | None = None, day_end: int | None = None):
+    saved, added = db.execute(text("""SELECT COUNT(*), COUNT(CASE WHEN extension_saved_at >= :start
+        AND extension_saved_at < :end THEN 1 END) FROM cards WHERE language_id=:language"""),
+        {"start": day_start, "end": day_end, "language": language_id}).one()
+    local_counts = {"saved_words": saved, "extension_today": added}
     link = connection(db, user)
     if not link:
-        return {"linked": False}
+        return {"linked": False, **local_counts}
     snap = json.loads(link["snapshot"] or "{}")
     decks = snap.get("decks", [])
     roots, owners = assignments(db, user, decks)
@@ -91,14 +96,29 @@ def progress(language_id: LanguageID, user: User, db: DB, days: int = Query(7, g
         if deck in mapped and day in daily:
             daily[day][rating-1] += count
             daily[day][4] += millis
+    vocabulary = None
+    if "vocabulary" in snap:
+        states = dict.fromkeys(("Suspended", "New", "Review", "Learning", "Relearning"), 0)
+        labels = tuple(states)
+        additions = dict.fromkeys(daily, 0)
+        notes = {}
+        mapped_ids = set(mapped)
+        for nid, deck, day, rank in snap["vocabulary"]:
+            if deck in mapped_ids:
+                notes[nid] = (day, max(rank, notes.get(nid, (day, 0))[1]))
+        for day, rank in notes.values():
+            states[labels[rank]] += 1
+            if day in additions:
+                additions[day] += 1
+        vocabulary = {"total": len(notes), "states": states, "additions": additions}
     jobs = db.execute(text("""SELECT card_id,state FROM anki_exports JOIN cards
         ON cards.id=card_id WHERE language_id=:id"""), {"id": language_id})
-    return {"linked": True, "updated": link["updated"], "message": link["message"],
+    return {"linked": True, **local_counts, "updated": link["updated"], "message": link["message"],
             "stale": bool(link["updated"] and time.time()-link["updated"] > 600),
             "decks": decks, "mapped": mapped, "roots": roots, "days": daily,
             "weekly_words": sum(n for deck, n in snap["weekly_words"] if deck in mapped)
                             if "weekly_words" in snap else None,
-            "exports": dict(jobs.all())}
+            "vocabulary": vocabulary, "exports": dict(jobs.all())}
 
 
 @router.put("/languages/{language_id}/anki/decks")

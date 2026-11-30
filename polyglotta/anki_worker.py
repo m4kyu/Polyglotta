@@ -45,7 +45,17 @@ def snapshot(col):
         WHERE f.stamp >= ? AND f.stamp < ?
         GROUP BY COALESCE(NULLIF(c.odid, 0), c.did)
     """, int(week_start.timestamp()*1000), int(cutoff.timestamp()*1000))
-    return {"weekly_words": weekly_words, "decks": decks, "today": today.isoformat(),
+    vocabulary = []
+    for nid, deck, rank in col.db.all("""
+        SELECT nid, COALESCE(NULLIF(odid, 0), did),
+               MAX(CASE WHEN queue = -1 THEN 0 WHEN type = 3 THEN 4
+                        WHEN type = 1 THEN 3 WHEN type = 2 THEN 2 ELSE 1 END)
+        FROM cards GROUP BY nid, COALESCE(NULLIF(odid, 0), did)
+    """):
+        created = datetime.fromtimestamp(nid / 1000)
+        day = created.date() - timedelta(days=int(created.time() < cutoff.time()))
+        vocabulary.append([nid, deck, day.isoformat(), rank])
+    return {"vocabulary": vocabulary, "weekly_words": weekly_words, "decks": decks, "today": today.isoformat(),
             "reviews": [[*key,*value] for key,value in totals.items()]}
 
 

@@ -29,6 +29,21 @@ class AnkiIsolationTests(TestCase):
                 progress=client.get(path+"/anki").json()
                 self.assertEqual(progress["days"]["2026-11-24"],[0,0,2,0,9000])
                 self.assertTrue(progress["stale"])
+                self.assertIsNone(progress["vocabulary"])
+                snapshot["vocabulary"] = [
+                    [10, 1, "2026-11-18", 1], [10, 2, "2026-11-18", 3],
+                    [11, 2, "2026-11-17", 0], [11, 3, "2026-11-17", 4],
+                ]
+                with app.state.engine.begin() as db:
+                    db.exec_driver_sql("UPDATE anki_links SET snapshot=?", (json.dumps(snapshot),))
+                vocab = client.get(path+"/anki").json()["vocabulary"]
+                self.assertEqual(vocab["total"], 2)
+                self.assertEqual(vocab["states"], {"New":0,"Review":0,"Learning":1,"Relearning":0,"Suspended":1})
+                self.assertEqual(sum(vocab["additions"].values()), 1)
+                self.assertEqual(vocab["additions"]["2026-11-18"], 1)
+                longer = client.get(path+"/anki?days=30").json()["vocabulary"]
+                self.assertEqual(sum(longer["additions"].values()), 2)
+                self.assertEqual(longer["states"], vocab["states"])
                 for _ in range(2):
                     client.post(path+f"/cards/{card}/anki",json={"deck":2}).raise_for_status()
                 cookie=client.cookies.get("__Host-polyglotta")

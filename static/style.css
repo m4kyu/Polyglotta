@@ -156,3 +156,7 @@ form .deck-choice { display: flex; gap: 10px; align-items: baseline; overflow-wr
 .anki-heat span { border-radius:2px; }
 .heat-0 { background:#e8ede5; }.heat-1 { background:#c3dfbd; }.heat-2 { background:#86ba8e; }.heat-3 { background:#488561; }.heat-4 { background:var(--green); }
 @media(max-width:700px){.anki-overview { grid-template-columns:1fr 1fr; }.anki-charts { grid-template-columns:1fr; gap:0; } nav { flex-wrap:wrap; }}
+
+.word-ring {width:8rem;aspect-ratio:1;border-radius:50%;margin:1rem auto;mask:radial-gradient(circle,transparent 47%,black 48%);}
+.word-states {list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:.5rem 1rem;}
+.word-states i {display:inline-block;width:.75rem;height:.75rem;border-radius:50%;margin-right:.4rem;}

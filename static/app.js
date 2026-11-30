@@ -1,5 +1,5 @@
 import { languageCatalog } from "./language-catalog.js?v=200";
-import { analyticsPanel, progressPanel } from "./anki.js?v=weekly-words";
+import { analyticsPanel, progressPanel } from "./anki.js?v=word-states";
 let anki, ankiDays=7, analyticsDays=180;
 import { bindVideoLookup, youtubeVideoId } from "./youtube.js";
 import { initializeAccount, sessionChanged, showAnkiSettings } from "./account.js?v=settings";
@@ -23,6 +23,13 @@ let languages=[], lang=null, activities=[], cards=[], stats, days=7, filter="all
 const titles={dashboard:"Dashboard",history:"Activity history",flashcards:"Flashcards",anki:"Anki statistics"};
 const page=()=>Object.hasOwn(titles,location.hash.slice(1))?location.hash.slice(1):"dashboard";
 function iso(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-")}
+function ankiPath(){
+  const start = new Date();
+  start.setHours(0,0,0,0);
+  const end = new Date(start);
+  end.setDate(end.getDate()+1);
+  return "/anki?days=180&day_start="+start.getTime()/1000+"&day_end="+end.getTime()/1000;
+}
 function local(day){return new Date(day+"T12:00:00")}
 function duration(m){return (m>=60?Math.floor(m/60)+"h ":"")+(m%60||m<60?m%60+"m":"")}
 async function api(path,method="GET",body){
@@ -39,7 +46,7 @@ async function refresh(){
   if (!lang) selector.insertAdjacentHTML("afterbegin", '<option disabled value="">Choose a language</option>');
   selector.value=lang??"";
   if(lang){
-    const result=await Promise.all(["/activities","/cards","/anki?days=180","/statistics?days="+days+"&today="+iso(now)].map(p=>api("/"+lang+p)));
+    const result=await Promise.all(["/activities","/cards",ankiPath(),"/statistics?days="+days+"&today="+iso(now)].map(p=>api("/"+lang+p)));
     if(v!==version)return;
     [activities,cards,anki,stats]=result;
   }else{
@@ -290,7 +297,7 @@ setInterval(async () => {
   const current = version;
   updatingAnki = true;
   try {
-    const updated = await api("/"+lang+"/anki?days=180");
+    const updated = await api("/"+lang+ankiPath());
     if (version !== current || dialog.open) return;
     if (JSON.stringify(anki) === JSON.stringify(updated)) return;
     anki = updated;
