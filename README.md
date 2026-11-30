@@ -16,6 +16,29 @@ For remote access, configure an HTTPS reverse proxy for the journal and the gate
 
 Use `docker compose logs -f` for logs and `docker compose down` to stop. A new Compose project starts with an empty journal. Named volumes retain the journal and Anki collections across container replacement. Keep the same Compose project name when upgrading. Back up before pulling updated code and rerunning the startup command.
 
+### LAN HTTPS with Let’s Encrypt
+
+1. Sign in to [Duck DNS](https://www.duckdns.org/) and claim a subdomain. Reserve the server’s LAN IPv4 address in your router. In your LAN DNS, add an A record for the full Duck DNS hostname pointing to that address. All client devices must use this DNS mapping.
+2. In the checkout’s Git-ignored `.env`, set the following values, substituting your hostname, server address and Duck DNS token:
+
+   ```dotenv
+   POLYGLOTTA_HOSTNAME=your-name.duckdns.org
+   POLYGLOTTA_LAN_IP=192.168.1.50
+   DUCKDNS_API_TOKEN=your-token
+   ```
+
+3. From the same checkout and Compose project as your existing journal, run:
+
+   ```sh
+   chmod 600 .env
+   docker compose -f compose.yaml -f compose.lan.yaml up -d --build
+   docker compose -f compose.yaml -f compose.lan.yaml logs -f caddy
+   ```
+
+   Caddy uses public DNS validation for certificate issuance and renewal. Allow outbound DNS and HTTPS from the host and inbound TCP 443 and 8443 from your LAN. No router port forwarding is needed. Use the same two Compose files for subsequent updates.
+
+4. From another LAN device, open `https://your-name.duckdns.org`, check the certificate and sign in. Use that same URL in the extension. The Anki endpoint is `https://your-name.duckdns.org:8443/`. Opening the journal by IP will give a different browser origin.
+
 ### Back up or import data
 
 For a consistent backup, run these from the checkout. The archive contains private journals, collections and sync credentials. Choose a new archive filename for each backup.

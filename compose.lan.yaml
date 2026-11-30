@@ -1,0 +1,27 @@
+services:
+  web:
+    environment:
+      POLYGLOTTA_ORIGIN: https://${POLYGLOTTA_HOSTNAME:?Set POLYGLOTTA_HOSTNAME}
+      POLYGLOTTA_ANKI_URL: https://${POLYGLOTTA_HOSTNAME}:8443/
+    ports: !reset []
+
+  sync-proxy:
+    ports: !reset []
+
+  caddy:
+    build:
+      context: ./deploy
+      dockerfile: Dockerfile.caddy
+    restart: unless-stopped
+    environment:
+      POLYGLOTTA_HOSTNAME: ${POLYGLOTTA_HOSTNAME}
+      DUCKDNS_API_TOKEN: ${DUCKDNS_API_TOKEN:?Set DUCKDNS_API_TOKEN}
+    ports:
+      - "${POLYGLOTTA_LAN_IP:?Set POLYGLOTTA_LAN_IP}:443:443"
+      - "${POLYGLOTTA_LAN_IP}:8443:8443"
+    volumes:
+      - ./deploy/Caddyfile.duckdns:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+
+volumes:
+  caddy_data:
