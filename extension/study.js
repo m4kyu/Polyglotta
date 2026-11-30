@@ -1,4 +1,53 @@
 // YouTube JSON3 captions give offsets for individual words on some tracks.
+const sentenceEnd = /[.!?…。！？؟।]["'”’»）)]*$/u;
+
+function captionSentences(events, language) {
+  let text = "";
+  const timings = [];
+  const cues = [];
+  for (const event of events) {
+    if (!Number.isFinite(event.tStartMs) || !event.segs?.some(seg => seg.utf8?.trim())) continue;
+    if (text) text += " ";
+    const start = text.length;
+    for (const seg of event.segs) {
+      if (!seg.utf8) continue;
+      timings.push({index: text.length, time: event.tStartMs + (seg.tOffsetMs || 0)});
+      text += seg.utf8;
+    }
+    cues.push({start, end: text.length});
+  }
+  let timing = 0;
+  function timeAt(index) {
+    while (timing + 1 < timings.length && timings[timing + 1].index <= index) timing++;
+    return timings[timing].time;
+  }
+  const sentences = [];
+  function append(start, end) {
+    const raw = text.slice(start, end);
+    const sentence = raw.trim().replace(/\s+/gu, " ");
+    if (!sentence) return;
+    sentences.push({text: sentence, start: timeAt(start + raw.length - raw.trimStart().length),
+      end: timeAt(start + raw.trimEnd().length - 1)});
+  }
+  let cue = 0;
+  const segmenter = new Intl.Segmenter(language, {granularity: "sentence"});
+  for (const {segment, index} of segmenter.segment(text)) {
+    const end = index + segment.length;
+    if (sentenceEnd.test(segment.trim())) {
+      append(index, end);
+    } else {
+      while (cue < cues.length && cues[cue].end <= index) cue++;
+      while (cue < cues.length && cues[cue].start < end) {
+        const bounds = cues[cue];
+        append(Math.max(bounds.start, index), Math.min(bounds.end, end));
+        if (bounds.end > end) break;
+        cue++;
+      }
+    }
+  }
+  return sentences;
+}
+
 function heardSentence(events, milliseconds, language) {
   const lines = [];
   for (const event of events) {
@@ -11,8 +60,7 @@ function heardSentence(events, milliseconds, language) {
   const words = lines.join(" ").replace(/\s+/g, " ");
   const parts = Array.from(new Intl.Segmenter(language, {granularity:"sentence"}).segment(words));
   const last = parts.at(-1).segment.trim();
-  const end = /[.!?…。！？؟।]["'”’»）)]*$/u;
-  if (end.test(last)) return last;
+  if (sentenceEnd.test(last)) return last;
   if (parts.length > 1) return parts.at(-2).segment.trim();
   return lines.slice(-3).join(" ").replace(/\s+/g, " ");
 }
@@ -94,6 +142,8 @@ const studyStyles = `
   :focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
   .metadata, .destination { display: grid; gap: 10px; }
   .metadata { grid-template-columns: minmax(0, 1fr) auto; align-items: end; margin-bottom: 12px; }
+  .sentence-nav { display: flex; align-items: center; gap: 5px; }
+  .sentence-nav button { padding-inline: 8px; }
   time { color: var(--mint); padding: 7px 0; font-variant-numeric: tabular-nums; }
   .field { display: grid; gap: 4px; min-width: 0; font-size: 12px; color: var(--muted); }
   select { width: 100%; min-width: 0; font-size: 13px; }
@@ -413,8 +463,6 @@ const studyStyles = `
     if (!video || !media || parent.matches(".ad-showing,.ad-interrupting")) return;
     media.pause();
     close();
-    const time = media.currentTime;
-    const seconds = Math.floor(time);
     const host = element("div");
     host.style.cssText = "position:absolute;top:8px;right:8px;z-index:2147483647;width:min(424px,calc(100% - 16px));height:calc(100% - 16px);pointer-events:none";
     const root = host.attachShadow({mode: "closed"});
@@ -453,27 +501,74 @@ const studyStyles = `
         tracks.find(track => !track.auto) || tracks[0];
       choice.value = tracks.indexOf(preferred);
       const metadata = element("div", "", "metadata");
-      const timestamp = element("time", Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0"));
-      timestamp.dateTime = "PT" + seconds + "S";
-      timestamp.setAttribute("aria-label", "Video position " + timestamp.textContent);
-      metadata.append(field("Caption language", choice), timestamp);
+      const timestamp = element("time");
+      const previous = button("←", () => move(-1));
+      const next = button("→", () => move(1));
+      previous.setAttribute("aria-label", "Previous sentence");
+      next.setAttribute("aria-label", "Next sentence");
+      previous.title = "Previous sentence";
+      next.title = "Next sentence";
+      previous.disabled = next.disabled = true;
+      const navigation = element("div", "", "sentence-nav");
+      navigation.append(previous, timestamp, next);
+      metadata.append(field("Caption language", choice), navigation);
       const text = element("div");
       body.replaceChildren(metadata, text);
+      let sentences = [], current = -1, code;
+
+      function display(sentence, milliseconds, focusSubtitle = false) {
+        const seconds = Math.floor(milliseconds / 1000);
+        timestamp.textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+        timestamp.dateTime = "PT" + seconds + "S";
+        timestamp.setAttribute("aria-label", "Sentence position " + timestamp.textContent);
+        previous.disabled = current <= 0;
+        next.disabled = current >= sentences.length - 1;
+        const region = element("div");
+        text.replaceChildren(region);
+        if (sentence) {
+          studyText(region, sentence, code, video, seconds, focusSubtitle);
+        } else {
+          const feedback = status();
+          region.append(feedback);
+          showStatus(feedback, "No caption has started yet.");
+        }
+      }
+
+      function move(step) {
+        const index = current + step;
+        const sentence = sentences[index];
+        if (!sentence) return;
+        media.pause();
+        media.currentTime = sentence.start / 1000;
+        current = index;
+        display(sentence.text, sentence.start);
+        const control = step < 0 ? previous : next;
+        if (control.disabled) (step < 0 ? next : previous).focus({preventScroll: true});
+      }
+
       async function load(focusSubtitle = false) {
+        const milliseconds = media.currentTime * 1000;
+        previous.disabled = next.disabled = true;
+        timestamp.textContent = "";
         const region = element("div");
         const progress = status();
         showStatus(progress, "Reading captions…");
         region.append(progress);
         text.replaceChildren(region);
-        const index = Number(choice.value), code = tracks[index].code;
+        const index = Number(choice.value);
         try {
           const {events} = await send("captions", {video, index});
+          if (!region.isConnected) return;
           if (!events?.length) throw Error("The caption track could not be read. Try another track.");
-          const sentence = heardSentence(events, time * 1000, code);
-          if (!sentence) throw Error("No caption has started yet.");
-          if (region.isConnected) {
-            studyText(region, sentence, code, video, seconds, focusSubtitle && root.activeElement === resume);
-          }
+          code = tracks[index].code;
+          sentences = captionSentences(events, code);
+          if (!sentences.length) throw Error("The caption track could not be read. Try another track.");
+          current = sentences.findLastIndex(sentence => sentence.start <= milliseconds);
+          const heard = heardSentence(events, milliseconds, code);
+          const matching = sentences.findLastIndex(sentence =>
+            sentence.end <= milliseconds && sentence.text === heard);
+          if (matching >= 0) current = matching;
+          display(heard, sentences[current]?.start ?? milliseconds, focusSubtitle && root.activeElement === resume);
         } catch (error) {
           showStatus(progress, error.message, "error");
         }

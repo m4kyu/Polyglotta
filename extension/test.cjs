@@ -111,6 +111,22 @@ test("study sentence follows pause time, including offsets and unpunctuated frag
     assert.equal(bg.heardSentence(events,time,"fr"),expected);
 });
 
+test("caption navigation indexes sentences, word offsets and unpunctuated cues", () => {
+  const study = load("study.js", {chrome:{runtime:{onMessage:{addListener(){}}}}, document:{
+    addEventListener(){},querySelector:()=>null}, location:{pathname:"/"}, setInterval(){}});
+  const index = (events, language) => Array.from(study.captionSentences(events, language),
+    sentence => [sentence.text, sentence.start]);
+  assert.deepEqual(index([
+    {tStartMs:1000,segs:[{utf8:"Nous sommes"}]},
+    {tStartMs:1900,segs:[{utf8:"en route."},{tOffsetMs:900,utf8:" Il fait beau."}]},
+    {tStartMs:4500,segs:[{utf8:"Deux phrases. Même instant."}]},
+    {tStartMs:6000,segs:[{utf8:"sans ponctuation"}]},
+    {tStartMs:8000,segs:[{utf8:"autre sous-titre"}]}
+  ], "fr"), [["Nous sommes en route.",1000],["Il fait beau.",2800],["Deux phrases.",4500],
+    ["Même instant.",4500],["sans ponctuation",6000],["autre sous-titre",8000]]);
+  assert.deepEqual(index([{tStartMs:0,segs:[{utf8:"  "}]},{tStartMs:1}], "en"), []);
+});
+
 test("translation sends phrase context to the paired backend", async () => {
   const event = {addListener(){}};
   let answer = {translations:["underway","on the way","traveling","underway"],examples:[{source:"En route !",native:"Let's go!"},

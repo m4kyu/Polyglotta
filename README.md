@@ -66,7 +66,9 @@ Run `python3 extension/package.py` from the checkout. In Chrome or Edge, enable 
 
 The Polyglotta backend calls Ollama. Set `POLYGLOTTA_OLLAMA_URL` to an address the backend can reach. Native installs default to `http://127.0.0.1:11434`, and Compose defaults to `http://host.docker.internal:11434`. In the extension popup, load the installed models, select a model and your native language, and save your settings.
 
-On a captioned YouTube video or Short, use **Study sentence** or **Alt+Shift+L** to pause playback. Choose a caption track if needed, then click a word or select a phrase and choose **Translate selection**. The dark study panel shows brief translations and expandable bilingual examples. Choose one or two translations and check the live **Front / Back** preview. Select your journal language and mapped deck, then click **Add to Anki**. **Queued for Anki** means Polyglotta accepted the card for export. Sync the receiving Anki device after the worker sends it. Click **Resume** to return to the video.
+On a captioned YouTube video or Short, use **Study sentence** or **Alt+Shift+L** to pause playback. Choose a caption track if needed. The **Previous sentence** and **Next sentence** arrows jump to the start of a subtitle sentence while keeping the video paused. Click **Resume** to play from that position.
+
+Click a word or select a phrase and choose **Translate selection**. The dark study panel shows brief translations and expandable bilingual examples. Choose one or two translations and check the live **Front / Back** preview. Select your journal language and mapped deck, then click **Add to Anki**. The saved card’s source link opens YouTube at the selected sentence. **Queued for Anki** means Polyglotta accepted the card for export. Sync the receiving Anki device after the worker sends it.
 
 Tracking follows playback in one YouTube tab and saves the title, link, and completed minutes to your journal. Pending recordings sync when the server is reachable. See the [extension guide](extension/README.md) for details.
 
