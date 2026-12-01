@@ -56,6 +56,7 @@ class MigrationTests(unittest.TestCase):
             before = [db.execute(query).fetchall() for query in queries]
             migrate(self.engine)
             self.assertEqual(before, [db.execute(query).fetchall() for query in queries])
+            self.assertEqual(db.execute("SELECT daily_goal_minutes FROM languages").fetchall(), [(None,)])
             self.assertEqual(db.execute("SELECT username, password_hash FROM accounts").fetchall(),
                              [(None, None)])
         after = self.snapshot()

@@ -39,6 +39,7 @@ class Language(Base):
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"))
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(Text(collation="NOCASE"))
+    daily_goal_minutes: Mapped[int | None]
 
 
 class DemoJournal(Base):

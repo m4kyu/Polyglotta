@@ -62,6 +62,7 @@ class AccountTests(unittest.TestCase):
                              client.put(url + "/1", json=data), client.delete(url + "/1")):
                 self.assertEqual(response.status_code, 404)
         self.assertEqual(client.get(path + "/statistics?today=2025-02-28").status_code, 404)
+        self.assertEqual(client.put(path + "/goal", json={"daily_goal_minutes": 60}).status_code, 404)
         client.cookies.clear()
         self.auth("login", "ALICE").raise_for_status()
         hashes = [row[0] for row in self.rows("SELECT password_hash FROM accounts")]
@@ -80,6 +81,48 @@ class AccountTests(unittest.TestCase):
         client.cookies.clear()
         client.cookies.set(COOKIE, bob_session)
         self.assertEqual(len(client.get(f"{LANG}/{bob}/cards").json()), 4)
+
+    def test_daily_goal(self):
+        client = self.client
+        self.auth("register", "learner").raise_for_status()
+        japanese = client.post(LANG, json={"name": "Japanese"}).json()["id"]
+        spanish = client.post(LANG, json={"name": "Spanish"}).json()["id"]
+        goal = f"{LANG}/{japanese}/goal"
+        statistics = "/statistics?today=2025-02-28"
+        self.assertIsNone(client.get(f"{LANG}/{japanese}" + statistics).json()["daily_goal_minutes"])
+
+        for invalid in (0, -1, 1441, 1.5, "60", True):
+            self.assertEqual(client.put(goal, json={"daily_goal_minutes": invalid}).status_code, 422)
+        self.assertEqual(client.put(goal, json={}).status_code, 422)
+        self.assertEqual(client.put(goal, json={"daily_goal_minutes": 60}).status_code, 204)
+        client.post("/api/auth/logout").raise_for_status()
+        self.assertEqual(client.put(goal, json={"daily_goal_minutes": 30}).status_code, 401)
+        self.auth("login", "learner").raise_for_status()
+        self.assertEqual(client.get(f"{LANG}/{japanese}" + statistics).json()["daily_goal_minutes"], 60)
+        self.assertIsNone(client.get(f"{LANG}/{spanish}" + statistics).json()["daily_goal_minutes"])
+
+        path = f"{LANG}/{japanese}"
+        activities = path + "/activities"
+        watching = {"kind": "video", "title": "Listening practice", "day": "2025-02-28", "minutes": 40}
+        reading = {"kind": "article", "title": "Reading practice", "day": "2025-02-28", "minutes": 20}
+        video = client.post(activities, json=watching).raise_for_status().json()["id"]
+        client.post(activities, json=reading).raise_for_status()
+        client.post(activities, json={**watching, "day": "2025-02-27"}).raise_for_status()
+        client.post(activities, json={**reading, "day": "2025-03-01"}).raise_for_status()
+        client.post(f"{LANG}/{spanish}/activities", json=watching).raise_for_status()
+        week = client.get(path + statistics).raise_for_status().json()
+        month = client.get(path + statistics + "&days=30").raise_for_status().json()
+        self.assertEqual(week["days"], month["days"][-7:])
+        self.assertEqual(week["days"][-1], {"day": "2025-02-28", "video": 40, "article": 20})
+        self.assertEqual(week["weekly"], 100)
+        client.put(f"{activities}/{video}", json={**watching, "minutes": 50}).raise_for_status()
+        self.assertEqual(client.get(path + statistics).json()["days"][-1]["video"], 50)
+        client.delete(f"{activities}/{video}").raise_for_status()
+        self.assertEqual(client.get(path + statistics).json()["days"][-1]["video"], 0)
+
+        for target in (1440, None):
+            self.assertEqual(client.put(goal, json={"daily_goal_minutes": target}).status_code, 204)
+            self.assertEqual(client.get(f"{LANG}/{japanese}" + statistics).json()["daily_goal_minutes"], target)
 
     def test_security_controls(self):
         data = {"username": "learner", "password": PASSWORD}

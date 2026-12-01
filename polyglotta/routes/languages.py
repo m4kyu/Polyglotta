@@ -29,6 +29,14 @@ def add_language(item: schemas.Language, db: DB, user: User):
     return language
 
 
+@router.put("/{language_id}/goal", status_code=204)
+def set_goal(language_id: LanguageID, item: schemas.DailyGoal, db: DB):
+    language = db.get(models.Language, language_id)
+    language.daily_goal_minutes = item.daily_goal_minutes
+    db.commit()
+    return Response(status_code=204)
+
+
 @router.post("/demo")
 def load_demo(today: Annotated[date, Query(ge=date(2, 1, 1))], db: DB, user: User):
     language_id = populate(db, today, user.id)

@@ -29,6 +29,10 @@ class LanguageRead(Language):
     id: int
 
 
+class DailyGoal(BaseModel):
+    daily_goal_minutes: Annotated[int, Field(strict=True, ge=1, le=1440)] | None
+
+
 class ActivityRead(Activity):
     id: int
     language_id: int
@@ -45,7 +49,7 @@ class DailyMinutes(BaseModel):
     article: int
 
 
-class Statistics(BaseModel):
+class Statistics(DailyGoal):
     weekly: int
     total: int
     by_type: dict[str, int]
