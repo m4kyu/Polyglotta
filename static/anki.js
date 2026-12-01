@@ -115,6 +115,17 @@ export function analyticsPanel(info, escape, action, days) {
     const average = days ? reviews/days : 0;
     return {label:["Mon","Tue","Wed","Thu","Fri","Sat","Sun"][i],value:average,display:count(Math.round(average*10)/10),color:""};
   });
+  const periods = ["Night", "Morning", "Afternoon", "Evening"];
+  const periodTotals = [0, 0, 0, 0];
+  for (const [day] of series) {
+    info.dayparts?.[day]?.forEach((n, i) => periodTotals[i] += n);
+  }
+  const periodBars = periods.map((label, i) => ({
+    label, value:periodTotals[i], display:count(periodTotals[i]), color:""
+  }));
+  const timeChart = `<section class="panel anki-dayparts"><h2>Reviews by time of day</h2>
+    ${info.dayparts ? `<p class="sub">Review counts in six-hour periods starting at midnight, 06:00, noon and 18:00 (Anki sync server time).</p>${comparisonBars(periodBars)}`
+      : '<p class="sub">Time-of-day counts will appear after the next Anki sync.</p>'}</section>`;
   const offset = (new Date(series[0][0]+"T12:00:00").getDay()+6)%7;
   const heat = series.map(([day,row]) => {
     const n = answers(row);
@@ -131,7 +142,8 @@ export function analyticsPanel(info, escape, action, days) {
     ${metric("Longest streak",longest+" days")}
   </section>${vocabularyPanels(info, days)}${trend}
   <div class="anki-charts"><section class="panel"><h2>Answer distribution</h2>${comparisonBars(ratingBars)}</section>
-    <section class="panel"><h2>Reviews by weekday</h2><p class="sub">Daily average, including days off</p>${comparisonBars(weeklyBars)}</section></div>
+    <section class="panel"><h2>Reviews by weekday</h2><p class="sub">Daily average, including days off</p>${comparisonBars(weeklyBars)}</section>
+    ${timeChart}</div>
   <section class="panel"><h2>Study calendar</h2><p class="sub">${active} active days${best.reviews ? " · Peak of "+count(best.reviews)+" reviews on "+best.day : " · No reviews in this period"}</p>
     <div class="anki-calendar"><div class="anki-weeklabels"><span>Mon</span><span>Thu</span><span>Sun</span></div>
     <div class="anki-heat">${"<i></i>".repeat(offset)}${heat}</div></div>

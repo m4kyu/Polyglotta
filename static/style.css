@@ -320,6 +320,7 @@ form .deck-choice { display: flex; gap: 10px; align-items: baseline; overflow-wr
 .anki-overview strong { display:block; font:clamp(21px,3vw,36px) Georgia,serif; margin-top:5px; }
 .anki-charts { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
 .anki-comparison { display:grid; grid-template-columns:42px 1fr auto; align-items:center; gap:10px; margin-top:13px; font-size:13px; }
+.anki-dayparts .anki-comparison { grid-template-columns: 5em 1fr auto; }
 .anki-comparison b { font-variant-numeric:tabular-nums; }
 .anki-track { background:var(--paper); border-radius:5px; overflow:hidden; }
 .anki-track i { display:block; height:10px; }

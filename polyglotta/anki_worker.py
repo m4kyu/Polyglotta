@@ -23,10 +23,14 @@ def snapshot(col):
         AND r.ease BETWEEN 1 AND 4 AND r.type BETWEEN 0 AND 3""",
         int(start.timestamp()*1000), int(cutoff.timestamp()*1000))
     totals = {}
+    dayparts = {}
     for deck, stamp, rating, millis in rows:
         local = datetime.fromtimestamp(stamp/1000)
         day = local.date() - timedelta(days=int(local.time() < cutoff.time()))
-        bucket = totals.setdefault((deck,day.isoformat(),rating),[0,0])
+        day_key = day.isoformat()
+        period = (deck, day_key, local.hour // 6)
+        dayparts[period] = dayparts.get(period, 0) + 1
+        bucket = totals.setdefault((deck,day_key,rating),[0,0])
         bucket[0] += 1
         bucket[1] += millis
     week_start = cutoff - timedelta(days=today.weekday() + 1)
@@ -56,6 +60,7 @@ def snapshot(col):
         day = created.date() - timedelta(days=int(created.time() < cutoff.time()))
         vocabulary.append([nid, deck, day.isoformat(), rank])
     return {"vocabulary": vocabulary, "weekly_words": weekly_words, "decks": decks, "today": today.isoformat(),
+            "dayparts": [[*key, count] for key, count in dayparts.items()],
             "reviews": [[*key,*value] for key,value in totals.items()]}
 
 

@@ -96,6 +96,12 @@ def progress(language_id: LanguageID, user: User, db: DB, days: int = Query(7, g
         if deck in mapped and day in daily:
             daily[day][rating-1] += count
             daily[day][4] += millis
+    dayparts = None
+    if "dayparts" in snap:
+        dayparts = {}
+        for deck, day, period, count in snap["dayparts"]:
+            if deck in mapped and day in daily:
+                dayparts.setdefault(day, [0]*4)[period] += count
     vocabulary = None
     if "vocabulary" in snap:
         states = dict.fromkeys(("Suspended", "New", "Review", "Learning", "Relearning"), 0)
@@ -115,7 +121,7 @@ def progress(language_id: LanguageID, user: User, db: DB, days: int = Query(7, g
         ON cards.id=card_id WHERE language_id=:id"""), {"id": language_id})
     return {"linked": True, **local_counts, "updated": link["updated"], "message": link["message"],
             "stale": bool(link["updated"] and time.time()-link["updated"] > 600),
-            "decks": decks, "mapped": mapped, "roots": roots, "days": daily,
+            "decks": decks, "mapped": mapped, "roots": roots, "days": daily, "dayparts": dayparts,
             "weekly_words": sum(n for deck, n in snap["weekly_words"] if deck in mapped)
                             if "weekly_words" in snap else None,
             "vocabulary": vocabulary, "exports": dict(jobs.all())}

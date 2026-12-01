@@ -1,5 +1,5 @@
 import { languageCatalog } from "./language-catalog.js?v=200";
-import { analyticsPanel, progressPanel } from "./anki.js?v=word-states";
+import { analyticsPanel, progressPanel } from "./anki.js?v=review-periods";
 let anki, ankiDays=7, analyticsDays=180;
 import { bindVideoLookup, youtubeVideoId } from "./youtube.js";
 import { initializeAccount, sessionChanged, showAnkiSettings } from "./account.js?v=settings";
