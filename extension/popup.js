@@ -34,7 +34,11 @@ async function render() {
   el("origin").value = state.origin || "";
   el("tracking").textContent = state.active == null ? "Tracking stopped" : "Tracking one YouTube tab";
   el("toggle").textContent = state.active == null ? "Start tracking" : "Stop tracking";
-  const rows = state.records.sort((a,b) => b.day.localeCompare(a.day));
+  const rows = state.records.sort((a,b) => Number(Boolean(a.language_id))-Number(Boolean(b.language_id)) || b.day.localeCompare(a.day));
+  const now=new Date();
+  const today=[now.getFullYear(),String(now.getMonth()+1).padStart(2,"0"),String(now.getDate()).padStart(2,"0")].join("-");
+  const seconds=Math.floor(rows.filter(row=>row.day===today).reduce((sum,row)=>sum+row.ms,0)/1000);
+  el("recorded-time").textContent=Math.floor(seconds/60)+"m "+seconds%60+"s today";
   el("records").replaceChildren(...rows.map(renderRecord));
   if (!rows.length) el("records").textContent = "No listening time recorded yet.";
   el("message").textContent = state.error || (state.connected && !state.languages.length ? "Add a language in Polyglotta, then sync." : "");

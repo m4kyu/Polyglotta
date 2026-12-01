@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#163c33"><title>Polyglotta · Immersion journal</title><link rel="stylesheet" href="/static/style.css?v=review-periods"><script type="module" src="/static/app.js?v=review-periods"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#243fc2"><title>Polyglotta · Immersion journal</title><link rel="stylesheet" href="/static/style.css?v=atlas"><script type="module" src="/static/app.js?v=atlas"></script></head>
 <body class="signed-out">
 <section id="auth" aria-labelledby="auth-title">
-  <h1>Polyglotta</h1><h2 id="auth-title">Sign in</h2>
+  <div class="auth-art"><span class="atlas-wordmark">Polyglotta</span><canvas class="atlas-globe" aria-hidden="true"></canvas><h1>Your immersion journal</h1></div><div class="auth-form"><h2 id="auth-title">Sign in</h2>
   <form id="credentials" method="post" action="/api/auth/login">
     <label>Username<input name="username" autocomplete="username" required maxlength="64" pattern="[A-Za-z0-9_.\-]{1,64}"></label>
     <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
@@ -11,9 +11,9 @@
     <p class="error" role="alert"></p>
     <button class="primary">Sign in</button>
     <button type="button" id="auth-switch">Create account</button>
-  </form>
+  </form></div>
 </section>
-<aside><a class="brand" href="#dashboard"><span class="brandmark">◒</span> Polyglotta</a><div class="navlabel">WORKSPACE</div><nav aria-label="Workspace"><a href="#dashboard" data-icon="grid">Dashboard</a><a href="#history" data-icon="history">Activity history</a><a href="#flashcards" data-icon="cards">Flashcards</a><a href="#anki" data-icon="trend">Anki</a></nav><button class="profile" aria-haspopup="dialog"><span class="avatar">L</span><span><b>Learner</b><small>Account settings</small></span></button></aside>
-<div class="workspace"><header><span class="breadcrumb">Workspace <i>/</i> <b id="crumb">Dashboard</b></span><div class="actions"><label class="switch"><span data-icon="globe"></span><select id="languages" aria-label="Active language"></select></label><button id="account">Account</button><button class="primary" id="log">＋ Log activity</button></div></header><main id="main"></main></div>
+<aside><a class="brand" href="#dashboard"><span class="brandmark" data-icon="globe"></span> Polyglotta</a><nav aria-label="Workspace"><a href="#dashboard" data-icon="grid">Today</a><a href="#history" data-icon="history">History</a><a href="#flashcards" data-icon="cards">Flashcards</a><a href="#anki" data-icon="trend">Anki</a></nav><div class="profile"><span class="avatar">L</span><span><b>Learner</b><small>Personal journal</small></span></div></aside>
+<div class="workspace"><header><span class="breadcrumb">Journal <i>/</i> <b id="crumb">Today</b></span><div class="actions"><label class="switch"><span data-icon="globe"></span><select id="languages" aria-label="Active language"></select></label><button id="account" aria-haspopup="dialog">Settings</button></div></header><main id="main"></main></div>
 <dialog id="dialog"><div id="dialogBody"></div></dialog><div role="status" id="notice" hidden></div>
 </body></html>

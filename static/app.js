@@ -1,8 +1,9 @@
+import { drawGlobe } from "./globe.js";
 import { languageCatalog } from "./language-catalog.js?v=200";
-import { analyticsPanel, progressPanel } from "./anki.js?v=review-periods";
+import { analyticsPanel, progressPanel } from "./anki.js?v=atlas";
 let anki, ankiDays=7, analyticsDays=180;
 import { bindVideoLookup, youtubeVideoId } from "./youtube.js";
-import { initializeAccount, sessionChanged, showAnkiSettings } from "./account.js?v=settings";
+import { initializeAccount, sessionChanged, showAnkiSettings } from "./account.js?v=atlas";
 import { renderCalendar } from "./calendar.js";
 const $ = s => document.querySelector(s);
 const main = $("#main"), dialog = $("#dialog"), selector = $("#languages");
@@ -22,7 +23,7 @@ document.querySelectorAll("[data-icon]").forEach(el=>el.insertAdjacentHTML("afte
 let languagePreference;
 let languages=[], lang=null, activities=[], cards=[], stats, days=7, filter="all", version=0;
 let statsLanguage, midnightTimer, dashboardRefreshPending=false;
-const titles={dashboard:"Dashboard",history:"Activity history",flashcards:"Flashcards",anki:"Anki statistics"};
+const titles={dashboard:"Today",history:"History",flashcards:"Flashcards",anki:"Anki"};
 const page=()=>Object.hasOwn(titles,location.hash.slice(1))?location.hash.slice(1):"dashboard";
 function iso(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-")}
 function ankiPath(){
@@ -41,6 +42,11 @@ async function api(path,method="GET",body){
   return r.status===204?null:r.json();
 }
 function notify(message){const n=$("#notice");n.textContent=message;n.hidden=false;clearTimeout(notify.timer);notify.timer=setTimeout(()=>n.hidden=true,4500)}
+const languageName=()=>languages.find(item=>item.id===lang)?.name || "";
+const atlasObserver=new ResizeObserver(entries=>{
+  for(const {target, contentRect} of entries) if(contentRect.width)drawGlobe(target);
+});
+atlasObserver.observe(document.querySelector("#auth canvas"));
 function choose(id){lang=id;localStorage.setItem(languagePreference,id);filter="all";return refresh()}
 async function refresh({background=false}={}){
   const v=++version,now=new Date(),id=lang;
@@ -68,13 +74,13 @@ async function refresh({background=false}={}){
   }
   statsLanguage=id;
   const focused=document.activeElement;
-  const restoreFocus=background && main.contains(focused);
+  const restoreFocus=main.contains(focused);
   render();
   if(restoreFocus){
     const replacement=focused.dataset.action
       ? main.querySelector(`[data-action="${CSS.escape(focused.dataset.action)}"][data-id="${CSS.escape(focused.dataset.id ?? "")}"]`)
       : [...main.querySelectorAll(".calendar-day")].find(button=>button.title===focused.title);
-    replacement?.focus({preventScroll:true});
+    if(replacement && !dialog.open)replacement.focus({preventScroll:true});
   }
 }
 function refreshVisibleDashboard(){
@@ -113,7 +119,7 @@ function chart(){
 const dot=kind=>'<span class="dot '+kind+'"></span>';
 function mix(){
   const share=stats.total?100*stats.by_type.video/stats.total:0;
-  const bg=stats.total?'conic-gradient(#76a883 0 '+share+'%,var(--gold) '+share+'% 100%)':'#e8ede4';
+  const bg=stats.total?'conic-gradient(var(--watch) 0 '+share+'%,var(--gold) '+share+'% 100%)':'#e8ede4';
   return '<section class="panel"><h2>Activity mix</h2><div class="sub">Lifetime immersion by type</div><div class="mix"><div class="ring" style="background:'+bg+'"><div><strong>'+activities.length+'</strong><small>sessions</small></div></div><div class="mixlist">'+["video","article"].map(k=>'<div>'+dot(k)+(k==="video"?"Watching":"Reading")+'<b>'+duration(stats.by_type[k])+'</b></div>').join("")+'</div></div></section>';
 }
 const immersionMinutes=day=>day.video+day.article;
@@ -132,15 +138,15 @@ function todayPanel(){
             aria-valuenow="${Math.min(minutes,target)}" aria-valuetext="${minutes} of ${target} minutes logged">
          <span aria-hidden="true">${percent}<small>%</small></span>
        </div>`
-    : `<div class="goal-ring goal-ring-empty" aria-hidden="true"><span>${icon("globe")}</span></div>`;
+    : "";
   return `<section class="today-panel${reached ? " goal-reached" : ""}" aria-labelledby="today-title">
     <div class="today-details">
-      <h2 id="today-title">Today’s immersion</h2>
+      <p class="hero-label">Daily immersion</p><h2 id="today-title">${esc(languageName())}</h2>
       <p class="today-value"><strong>${duration(minutes)}</strong>${target ? `<span> / ${duration(target)} goal</span>` : ""}</p>
-      <p class="today-status">${status}</p>
-      ${lang ? action("daily-goal",target ? "Edit goal" : "Set goal",lang,"goal-action") : action("language","Add language","","goal-action")}
+      <p class="today-status">${status} ${action("daily-goal",target ? "Edit goal" : "Set goal",lang,"edit-target")}</p>
+      <div class="hero-actions">${action(reached && cards.length ? "practice" : "activity",reached && cards.length ? "Practice flashcards" : "Log activity","","goal-action")}${reached && cards.length ? action("activity","Log activity","","hero-link") : ""}</div>
     </div>
-    ${ring}
+    <canvas class="atlas-globe" aria-hidden="true"></canvas>${ring}
   </section>`;
 }
 
@@ -204,13 +210,22 @@ function previewVideo(activity){
 function rows(items,full){
   if(!activities.length)return empty("activities");
   if(!items.length)return '<p class="empty">No sessions match this filter.</p>';
-  return '<div>'+items.map(a=>'<div class="entry">'+activityThumbnail(a)+'<div class="entry-text"><b>'+link(a.url,esc(a.title))+'</b><div class="sub">'+(a.kind==="article"?"Article":"YouTube video")+' · '+esc(local(a.day).toLocaleDateString())+'</div></div><b>'+duration(a.minutes)+'</b>'+(full?'<div class="row-actions">'+action("from","Create card",a.id)+action("activity","Edit",a.id)+action("del-activities","Delete",a.id)+'</div>':'')+'</div>').join("")+'</div>';
+  const row=a=>'<div class="entry">'+activityThumbnail(a)+'<div class="entry-text"><b>'+link(a.url,esc(a.title))+'</b><div class="sub">'+(a.kind==="article"?"Article":"YouTube video")+' · '+esc(local(a.day).toLocaleDateString())+'</div></div><b>'+duration(a.minutes)+'</b>'+(full?'<div class="row-actions">'+action("from","Create card",a.id)+action("activity","Edit",a.id)+action("del-activities","Delete",a.id)+'</div>':'')+'</div>';
+  if(!full)return items.map(row).join("");
+  const groups=new Map();
+  for(const item of items){
+    if(!groups.has(item.day))groups.set(item.day,[]);
+    groups.get(item.day).push(item);
+  }
+  return [...groups].map(([day,entries])=>'<section class="history-day"><h3>'+local(day).toLocaleDateString(undefined,{dateStyle:"full"})+'</h3>'+entries.map(row).join("")+'</section>').join("");
 }
 function render(loadFailed=false){
   const p=page();$("#crumb").textContent=titles[p];document.title=titles[p]+" · Polyglotta";
   document.querySelectorAll("nav a").forEach(a=>{if(a.hash==="#"+p)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});
-  const h='<div class="heading"><h1>'+(p==="dashboard"?"Immersion overview":titles[p])+'</h1>';
-  $("#log").disabled=Boolean(lang && statsLanguage!==lang);
+  const h='<div class="heading"><h1>'+titles[p]+'</h1>';
+  const accents=["#2746c7","#a84229","#7350ad","#09715d","#ac345f"];
+  document.documentElement.style.setProperty("--language",accents[(lang || 1)%accents.length]);
+  atlasObserver.disconnect();
   if(lang && statsLanguage!==lang){
     main.innerHTML=h+'</div><section class="panel">'+(loadFailed
       ? '<p>Could not load this language.</p>'+action("retry","Retry","","textbtn")
@@ -218,26 +233,32 @@ function render(loadFailed=false){
     return;
   }
   if(p==="dashboard"){
+    if(!lang){
+      main.innerHTML='<section class="welcome"><canvas class="atlas-globe" aria-hidden="true"></canvas><div><h1>Add your first language</h1><p>Start a journal for the language you’re learning.</p><div class="inline">'+action("language","Add language","","goal-action")+action("demo","Explore demo","","hero-link")+'</div></div></section>';
+      atlasObserver.observe(main.querySelector("canvas"));
+      return;
+    }
     const day=stats.days.at(-1).day;
-    const headingAction=lang
-      ? `<time class="date" datetime="${day}">${local(day).toLocaleDateString(undefined,{dateStyle:"medium"})}</time>`
-      : action("demo","Explore demo");
+    const headingAction=`<time class="date" datetime="${day}">${local(day).toLocaleDateString(undefined,{dateStyle:"medium"})}</time>`;
     main.innerHTML=`${h}${headingAction}</div><div class="dashboard">
       <div class="goal-overview">${todayPanel()}${goalWeek()}</div>
+      <section class="panel recent-activity"><div class="panelhead"><h2>Recent activity</h2><a href="#history" class="textbtn">View history</a></div>${rows(activities.slice(0,4),false)}</section>
       ${summaryCards()}
       <div class="panels dashboard-analytics">${chart()}${mix()}</div>
       <section class="panel calendar-panel"></section>
-      <section class="panel recent-activity"><div class="panelhead"><h2>Recent activity</h2><a href="#history" class="textbtn">View history →</a></div>${rows(activities.slice(0,4),false)}</section>
       ${lang ? progressPanel(anki,esc,action,ankiDays) : ""}
     </div>`;
+    atlasObserver.observe(main.querySelector("canvas"));
     renderCalendar($(".calendar-panel"),activities,day);
   }else if(p==="anki"){
-    main.innerHTML=h+'</div>'+(lang ? analyticsPanel(anki,esc,action,analyticsDays) : empty("language"));
+    main.innerHTML=h+(anki?.linked?action("anki-decks","Manage mapped decks","","primary"):"")+'</div>'+(lang ? analyticsPanel(anki,esc,action,analyticsDays) : empty("language"));
   }else if(p==="history"){
-    main.innerHTML=h+'</div><section class="panel"><div class="filters"><label>Show <select id="filter"><option value="all">All activities</option><option value="video">YouTube videos</option><option value="article">Articles</option></select></label></div>'+rows(activities.filter(a=>filter==="all"||a.kind===filter),true)+'</section>';
+    main.innerHTML=h+action("activity","Log activity","","primary")+'</div><section class="panel"><div class="filters"><label>Show <select id="filter"><option value="all">All activities</option><option value="video">YouTube videos</option><option value="article">Articles</option></select></label></div>'+rows(activities.filter(a=>filter==="all"||a.kind===filter),true)+'</section>';
     $("#filter").value=filter;
   }else{
-    main.innerHTML=h+'<div class="inline">'+(cards.length?action("practice","Practice")+action("card","＋ Add card","","primary"):"")+'</div></div><section class="panel"><h2>Your deck</h2>'+(cards.length?cards.map(c=>'<div class="entry"><div class="entry-text"><b>'+esc(c.front)+'</b><div>'+esc(c.back)+'</div>'+link(c.url,"Source ↗")+'</div><div class="row-actions">'+(anki?.linked?action("send-anki",anki.exports[c.id] || "Send to Anki",c.id):"")+action("card","Edit",c.id)+action("del-cards","Delete",c.id)+'</div></div>').join(""):empty("cards"))+'</section>';
+    const count=Math.min(5,cards.length);
+    const practiceBanner=cards.length ? `<section class="practice-banner"><div><h2>Quick practice</h2><p>Recall a few phrases from your ${esc(languageName())} journal.</p></div><div class="inline">${action("practice","Practice "+count+(count===1?" card":" cards"),"","primary")}${action("practice-all","Full deck")}</div></section>` : "";
+    main.innerHTML=h+action("card","Add card")+'</div>'+practiceBanner+'<section class="panel"><h2>Your phrases</h2>'+(cards.length?cards.map(c=>'<div class="entry"><div class="entry-text"><b>'+esc(c.front)+'</b><div>'+esc(c.back)+'</div>'+link(c.url,"Source ↗")+'</div><div class="row-actions">'+(action("send-anki",anki?.exports?.[c.id] || "Send to Anki",c.id))+action("card","Edit",c.id)+action("del-cards","Delete",c.id)+'</div></div>').join(""):empty("cards"))+'</section>';
   }
 }
 function openDialog(title,content){
@@ -259,7 +280,7 @@ function form(title,fields,submitLabel,save,secondaryAction=""){
       const after=await save(Object.fromEntries(new FormData(f)),e.submitter);
       if(f.isConnected)dialog.close();
       await refresh();
-      if(typeof after==="function")after();
+      if(typeof after==="function")await after();
     }catch(err){if(dialog.open && f.isConnected)f.querySelector(".error").textContent=err.message;else notify(err.message)}
     finally{delete f.dataset.busy;submitButtons.forEach(button=>button.disabled=false)}
   };
@@ -347,31 +368,88 @@ function cardForm(c={}){
   const path="/"+lang+"/cards"+(c.id?"/"+c.id:"");
   form(c.id?"Edit flashcard":"Create flashcard",["front","back"].map(k=>'<label>'+k[0].toUpperCase()+k.slice(1)+'<textarea required maxlength="4000" rows="2" name="'+k+'">'+esc(c[k])+'</textarea></label>').join("")+field("Source URL (optional)","url",c.url,"url",'placeholder="https://"'),"Save card",data=>api(path,c.id?"PUT":"POST",{...data,url:data.url||null}));
 }
-function practice(deck,index=0,revealed=false){
-  const c=deck[index];
-  openDialog("Practice",'<small>Card '+(index+1)+' of '+deck.length+' · '+(revealed?"Back":"Front")+'</small><div class="practice">'+esc(revealed?c.back:c.front)+'</div>'+(revealed?link(c.url,"Open source ↗"):"")+'<div class="foot"><button data-close>Close</button><button class="primary" id="advance">'+(!revealed?"Reveal answer":index+1===deck.length?"Finish":"Next card")+'</button></div>');
+function practice(deck, limit, index=0, revealed=false){
+  const end=Math.min(deck.length,limit);
+  const card=deck[index];
+  openDialog("Practice",`<p class="sub">${esc(languageName())} · Card ${index+1} of ${end}</p>
+    <progress value="${index}" max="${end}" aria-label="Practice progress"></progress>
+    <div class="practice"><small>${revealed?"Answer":"Prompt"}</small>${esc(revealed?card.back:card.front)}</div>
+    ${revealed?link(card.url,"Open source"):""}
+    <div class="foot"><button data-close>Close</button><button id="advance" class="primary">${!revealed?"Reveal answer":index+1===end?"Finish":"Next card"}</button></div>`);
   $("#advance").focus();
-  $("#advance").onclick=()=>{if(!revealed)practice(deck,index,true);else if(index+1<deck.length)practice(deck,index+1);else{dialog.close();notify("Practice complete.")}};
+  $("#advance").onclick=()=>{
+    if(!revealed)return practice(deck,end,index,true);
+    if(index+1<end)return practice(deck,end,index+1);
+    openDialog("Practice complete",`<p class="practice-result">You practiced ${end} ${end===1?"card":"cards"} in ${esc(languageName())}.</p>
+      <div class="foot">${end<deck.length?'<button id="continue-practice">Practice more</button>':""}<button class="primary" data-close>Done</button></div>`);
+    dialog.querySelector("[data-close]").focus();
+    if(end<deck.length)$("#continue-practice").onclick=()=>practice(deck.slice(end),5);
+  };
 }
 async function loadDemo(){
   const demo = await api("/demo?today="+iso(new Date()), "POST");
   languages = await api("");
   await choose(demo.language_id);
 }
+function deckMapping(resume){
+  const language=lang;
+  const decks=[...anki.decks].sort((a,b)=>a.name.localeCompare(b.name));
+  const selected=new Set(decks.filter(deck=>anki.roots[deck.id]===language).map(deck=>deck.id));
+  const elsewhere=decks.filter(deck=>anki.roots[deck.id] && anki.roots[deck.id]!==language);
+  const descends=(child,parent)=>child.name.startsWith(parent.name+"::");
+  const fields=`<p class="sub">${esc(languageName())} · Selecting a deck includes its subdecks.</p>
+    <label>Find a deck<input type="search" name="search" placeholder="Search deck names"></label>
+    <p class="mapping-count" role="status"></p><div class="deck-tree"></div>`;
+  form("Manage mapped decks",fields,"Save mapping",async()=>{
+    if(resume && !selected.size)throw Error("Select a deck to send this phrase.");
+    await api("/"+language+"/anki/decks","PUT",{decks:[...selected]});
+    return resume;
+  });
+  const search=dialog.querySelector('[name="search"]');
+  const tree=dialog.querySelector(".deck-tree");
+  function update(){
+    const term=search.value.trim().toLocaleLowerCase();
+    const roots=decks.filter(deck=>selected.has(deck.id));
+    let included=0;
+    tree.innerHTML=decks.map(deck=>{
+      const inherited=roots.find(parent=>descends(deck,parent));
+      const conflict=elsewhere.find(other=>other.id===deck.id || descends(deck,other) || descends(other,deck));
+      if(inherited || selected.has(deck.id))included++;
+      if(!deck.name.toLocaleLowerCase().includes(term))return "";
+      const parts=deck.name.split("::");
+      const note=conflict?"Mapped to "+(languages.find(item=>item.id===anki.roots[conflict.id])?.name || "another language")
+        : inherited?"Included by "+inherited.name : parts.slice(0,-1).join(" / ");
+      return `<label class="deck-choice" style="--depth:${Math.min(3,parts.length-1)}">
+        <input type="checkbox" value="${deck.id}" ${selected.has(deck.id)||inherited?"checked":""} ${conflict||inherited?"disabled":""}>
+        <span>${esc(parts.at(-1))}${note?`<small>${esc(note)}</small>`:""}</span></label>`;
+    }).join("") || `<p class="sub">${decks.length?"No matching decks.":"Sync your Anki collection, then reopen mapping to see its decks."}</p>`;
+    dialog.querySelector(".mapping-count").textContent=included+" of "+decks.length+" decks included";
+  }
+  tree.onchange=event=>{
+    const input=event.target;
+    const id=Number(input.value);
+    if(input.checked)selected.add(id);else selected.delete(id);
+    update();
+    tree.querySelector(`[value="${id}"]`)?.focus();
+  };
+  search.oninput=update;
+  update();
+}
 async function handle(actionName,id){
   if(actionName==="anki-connect")return showAnkiSettings();
-  if(actionName==="anki-decks"){
-    const elsewhere=anki.decks.filter(d=>anki.roots[d.id] && anki.roots[d.id]!==lang);
-    const options=anki.decks.map(deck=>{
-      const conflict=elsewhere.some(other=>other.id===deck.id || other.name.startsWith(deck.name+"::") || deck.name.startsWith(other.name+"::"));
-      return '<label class="deck-choice"><input type="checkbox" name="deck" value="'+deck.id+'" '+(anki.roots[deck.id]===lang?'checked ':'')+(conflict?'disabled':'')+'> '+esc(deck.name)+(conflict?' (mapped elsewhere)':'')+'</label>';
-    }).join("");
-    return form("Map Anki decks",'<p>Includes subdecks. Review history follows the current home deck.</p>'+options,"Save",()=>api("/"+lang+"/anki/decks","PUT",{decks:Array.from(dialog.querySelectorAll("[name=deck]:checked"),el=>Number(el.value))}));
-  }
+  if(actionName==="anki-decks")return deckMapping();
   if(actionName==="send-anki"){
+    const language=lang;
+    const resume=()=>{if(language===lang && cards.some(card=>card.id===id))return handle("send-anki",id)};
+    if(!anki?.linked)return showAnkiSettings(async()=>{
+      await refresh();
+      if(!anki?.linked)throw Error("Anki is still connecting. Try again after sync.");
+      dialog.close();
+      await resume();
+    });
     if(anki.exports[id]==="Sent")return notify("Already sent. Sync Anki to receive this card.");
     if(anki.exports[id]==="Queued"){await refresh();return notify(anki.exports[id] || "Refresh the deck to see its status.")}
-    if(!anki.mapped.length)return notify("Map a deck on the dashboard first.");
+    if(!anki.mapped.length)return deckMapping(resume);
     const send=deck=>api("/"+lang+"/cards/"+id+"/anki","POST",{deck});
     if(anki.mapped.length===1){await send(anki.mapped[0]);return refresh()}
     const options=anki.decks.filter(d=>anki.mapped.includes(d.id)).map(d=>'<option value="'+d.id+'">'+esc(d.name)+'</option>').join("");
@@ -403,7 +481,15 @@ async function handle(actionName,id){
   if(actionName==="activity")return activityForm(a);
   if(actionName==="card")return cardForm(c);
   if(actionName==="from")return cardForm({url:a.url});
-  if(actionName==="practice")return practice([...cards]);
+  if(actionName==="practice-all")return practice([...cards],cards.length);
+  if(actionName==="practice"){
+    const shuffled=[...cards];
+    for(let i=shuffled.length-1;i>0;i--){
+      const j=Math.floor(Math.random()*(i+1));
+      [shuffled[i],shuffled[j]]=[shuffled[j],shuffled[i]];
+    }
+    return practice(shuffled,5);
+  }
   if(actionName.startsWith("del-")){
     const collection=actionName.slice(4);
     const item=collection==="cards"?c.front:a.title;
@@ -431,7 +517,7 @@ selector.onchange=()=>{
   }
   choose(Number(selector.value)).catch(err=>notify(err.message));
 };
-$("#log").onclick=()=>handle("activity");
+dialog.addEventListener("goal-settings",()=>{if(lang && statsLanguage===lang)dailyGoalForm(lang)});
 window.addEventListener("hashchange",()=>{
   if(!stats)return;
   render();

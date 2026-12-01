@@ -6,10 +6,10 @@ function studyTime(milliseconds) {
   return seconds < 60 ? seconds + "s" : Math.floor(seconds / 60) + "m " + seconds % 60 + "s";
 }
 
-export function progressPanel(info, escape, action, days) {
+export function progressPanel(info, escape, action, days, showMapping=true) {
   const header = '<section class="panel anki"><div class="panelhead"><h2>Anki progress</h2>';
   if (!info?.linked) return header+action("anki-connect","Connect Anki")+'</div><p>Connect your collection to see reviews for this language.</p></section>';
-  const manage = info.decks.length ? action("anki-decks","Map decks") : "";
+  const manage = showMapping && info.decks.length ? action("anki-decks","Manage mapped decks") : "";
   const notice = info.message ? '<p role="status">'+escape(info.message)+'</p>' : "";
   if (!info.updated) return header+'</div>'+notice+'<p>Waiting for the first collection sync.</p></section>';
   const updated = '<small>'+ (info.stale ? 'Snapshot delayed · ' : '')+'Updated '+escape(new Date(info.updated*1000).toLocaleString())+'</small>';
@@ -87,7 +87,7 @@ function vocabularyPanels(info, days) {
 }
 
 export function analyticsPanel(info, escape, action, days) {
-  const trend = progressPanel(info, escape, action, days);
+  const trend = progressPanel(info, escape, action, days, false);
   if (!info?.updated || !info.mapped?.length) return vocabularyPanels(info,days)+trend;
 
   const series = Object.entries(info.days).slice(-days);

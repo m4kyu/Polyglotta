@@ -82,12 +82,12 @@ function studyAnswer(reply) {
 const studyStyles = `
   * { box-sizing: border-box; }
   .study {
-    --surface: #171f20;
-    --raised: #212c2d;
-    --line: #465b59;
-    --text: #f3f8f6;
-    --muted: #b2c5c0;
-    --mint: #a0f0cd;
+    --surface: #142044;
+    --raised: #202f56;
+    --line: #526589;
+    --text: #f4f7ff;
+    --muted: #c4d1ed;
+    --accent: #ebf39c;
     color-scheme: dark;
     color: var(--text);
     background: var(--surface);
@@ -106,6 +106,8 @@ const studyStyles = `
     justify-content: space-between;
     gap: 8px;
     padding: 10px 14px;
+    background: linear-gradient(110deg,#253b86,#243161);
+    border-radius: 15px 15px 0 0;
     border-bottom: 1px solid var(--line);
   }
   h2, h3, h4, p, dl, dd, fieldset { margin: 0; }
@@ -131,20 +133,20 @@ const studyStyles = `
   }
   button { cursor: pointer; font-weight: 650; }
   button:disabled { opacity: .65; cursor: default; }
-  button:not(:disabled):hover { border-color: var(--mint); }
+  button:not(:disabled):hover { border-color: var(--accent); }
   .primary {
-    color: #112920;
-    background: var(--mint);
-    border-color: var(--mint);
+    color: #142044;
+    background: var(--accent);
+    border-color: var(--accent);
     width: 100%;
   }
-  .primary:not(:disabled):hover { background: #c6f8e2; }
-  :focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+  .primary:not(:disabled):hover { background: #f4f8c5; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .metadata, .destination { display: grid; gap: 10px; }
   .metadata { grid-template-columns: minmax(0, 1fr) auto; align-items: end; margin-bottom: 12px; }
   .sentence-nav { display: flex; align-items: center; gap: 5px; }
   .sentence-nav button { padding-inline: 8px; }
-  time { color: var(--mint); padding: 7px 0; font-variant-numeric: tabular-nums; }
+  time { color: var(--accent); padding: 7px 0; font-variant-numeric: tabular-nums; }
   .field { display: grid; gap: 4px; min-width: 0; font-size: 12px; color: var(--muted); }
   select { width: 100%; min-width: 0; font-size: 13px; }
   .subtitle {
@@ -161,13 +163,13 @@ const studyStyles = `
     font-size: 18px;
     text-align: start;
   }
-  .subtitle::selection { color: #112920; background: var(--mint); }
+  .subtitle::selection { color: #142044; background: var(--accent); }
   .hint, .muted, .status { color: var(--muted); }
   .hint { margin: 6px 0 10px; font-size: 12px; }
   .status { overflow-wrap: anywhere; }
   .status:not(:empty) { margin-top: 8px; }
   .error { color: #ffbdb3; }
-  .success { color: var(--mint); font-weight: 650; }
+  .success { color: var(--accent); font-weight: 650; }
   .result:not(:empty) { display: grid; gap: 12px; margin-top: 14px; }
   .phrase, .preview dd, .example p { overflow-wrap: anywhere; }
   .choices { border: 0; padding: 0; min-inline-size: 0; }
@@ -185,10 +187,10 @@ const studyStyles = `
     background: var(--raised);
     cursor: pointer;
   }
-  .chip:has(:checked) { border-color: var(--mint); color: var(--mint); background: #203c32; }
+  .chip:has(:checked) { border-color: var(--accent); color: var(--accent); background: #203c32; }
   .chip:has(:disabled) { cursor: default; }
   .chip:has(:disabled:not(:checked)) { opacity: .65; }
-  .chip input { margin: 0; flex: none; accent-color: var(--mint); }
+  .chip input { margin: 0; flex: none; accent-color: var(--accent); }
   .anki { padding: 12px; background: var(--raised); border: 1px solid var(--line); border-radius: 12px; }
   .preview, .destination { grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); }
   .preview { display: grid; gap: 8px; margin: 8px 0 10px; }
@@ -201,7 +203,7 @@ const studyStyles = `
   summary { cursor: pointer; font-weight: 650; }
   .example { margin-top: 8px; padding-inline-start: 9px; border-inline-start: 2px solid var(--line); }
   .example p { white-space: pre-wrap; }
-  .source { color: var(--mint); width: fit-content; font-size: 12px; }
+  .source { color: var(--accent); width: fit-content; font-size: 12px; }
 `;
 
 (() => {
@@ -618,7 +620,7 @@ const studyStyles = `
     if (trigger && trigger.parentNode !== controls) { trigger.remove(); trigger = null; }
     if (!controls || trigger) return;
     trigger = button("Study sentence",open);
-    trigger.style.cssText = "align-self:center;cursor:pointer;color:#a0f0cd;background:#171f20;border:1px solid #465b59;border-radius:999px;padding:5px 10px;margin-inline:4px;font:600 12px/1.25 system-ui,sans-serif;white-space:nowrap";
+    trigger.style.cssText = "align-self:center;cursor:pointer;color:#ebf39c;background:#142044;border:1px solid #526589;border-radius:999px;padding:5px 10px;margin-inline:4px;font:600 12px/1.25 system-ui,sans-serif;white-space:nowrap";
     controls.append(trigger);
   }
   ext.runtime.onMessage.addListener(msg => { if (msg.type === "study-open") open(); });

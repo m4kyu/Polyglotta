@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Polyglotta Immersion</title>
+  <link rel="stylesheet" href="atlas.css">
   <link rel="stylesheet" href="popup.css">
   <script defer src="popup.js"></script>
 </head>
@@ -29,7 +30,7 @@
 
   <section class="card" id="journal" aria-labelledby="journal-heading" hidden>
     <h2 id="journal-heading">Listening activity</h2>
-    <p id="tracking"></p>
+    <p id="tracking"></p><strong id="recorded-time"></strong>
     <div class="actions">
       <button id="toggle"></button>
       <button id="sync" class="secondary">Sync now</button>
@@ -39,8 +40,8 @@
     <button id="disconnect" class="secondary">Disconnect account</button>
   </section>
 
-  <section class="card" aria-labelledby="settings-heading">
-    <h2 id="settings-heading">Sentence study</h2>
+  <details class="card">
+    <summary>Sentence study settings</summary>
     <form id="study-settings">
       <label for="native">Native language</label>
       <input id="native" required>
@@ -51,7 +52,7 @@
         <button>Save study settings</button>
       </div>
     </form>
-  </section>
+  </details>
 
   <p id="message" role="status"></p>
 </body>

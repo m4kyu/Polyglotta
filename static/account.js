@@ -32,7 +32,7 @@ function completed() {
 function bindForm(form, submit) {
   form.onsubmit = async event => {
     event.preventDefault();
-    const button = event.submitter;
+    const button = event.submitter || form.querySelector('button:not([type="button"])');
     if (button.disabled) return;
     button.disabled = true;
     try {
@@ -47,7 +47,7 @@ function bindForm(form, submit) {
 }
 
 const closeButton = '<button type="button" class="settings-close" data-close aria-label="Close">×</button>';
-const backButton = '<button type="button" class="settings-back">← Back to account</button>';
+const backButton = '<button type="button" class="settings-back">Back to settings</button>';
 let profile;
 
 function settingsPanel(title, content, backTo) {
@@ -67,7 +67,7 @@ function settingsPanel(title, content, backTo) {
   return panel;
 }
 
-export async function showAnkiSettings() {
+export async function showAnkiSettings(resume) {
   const panel = settingsPanel("Anki sync", `
     <p class="settings-status" role="status">Loading…</p>
     <form hidden>
@@ -99,6 +99,18 @@ export async function showAnkiSettings() {
     if (justConnected) {
       dialog.addEventListener("close", () => dialog.dispatchEvent(new Event("anki-connected")), {once: true});
       panel.querySelector("h2").focus();
+    }
+    if(resume && !panel.querySelector("[data-resume]")){
+      const next=document.createElement("button");
+      next.className="primary";
+      next.dataset.resume="";
+      next.textContent="Continue with phrase";
+      next.onclick=async()=>{
+        next.disabled=true;
+        try{await resume()}catch(error){errorText.textContent=error.message}
+        finally{next.disabled=false}
+      };
+      details.append(next);
     }
     details.hidden = false;
     const [endpoint, username] = details.querySelectorAll("dd");
@@ -137,15 +149,19 @@ export async function showAnkiSettings() {
 }
 
 function showSettings() {
-  const body = settingsPanel("Account settings", `
+  const body = settingsPanel("Settings", `
     <div class="settings-identity"><span class="avatar" aria-hidden="true"></span><strong></strong></div>
-    <button id="anki-settings" class="settings-row"><span>Anki sync</span><span aria-hidden="true">→</span></button>
+    <button id="goal-settings" class="settings-row">Language goal</button>
+    <button id="anki-settings" class="settings-row"><span>Anki sync</span></button>
     <button id="logout">Sign out</button>
     <div class="delete-row"><button id="delete-profile">Delete account…</button></div>
     <p class="error" role="alert"></p>`);
   body.querySelector(".avatar").textContent = profile.username[0].toUpperCase();
   body.querySelector(".settings-identity strong").textContent = profile.username;
-  body.querySelector("#anki-settings").onclick = showAnkiSettings;
+  const goalButton = body.querySelector("#goal-settings");
+  goalButton.hidden = !document.querySelector("#languages").value;
+  goalButton.onclick = () => dialog.dispatchEvent(new Event("goal-settings"));
+  body.querySelector("#anki-settings").onclick = () => showAnkiSettings();
   body.querySelector("#logout").onclick = async () => {
     try {
       await accountRequest("auth/logout", "POST");
@@ -181,7 +197,7 @@ export async function initializeAccount() {
     document.querySelector(".avatar").textContent = account.username[0].toUpperCase();
     profile = account;
     document.querySelector("#account").onclick = showSettings;
-    document.querySelector(".profile").onclick = showSettings;
+
     document.body.classList.remove("signed-out");
   }
   return account;
