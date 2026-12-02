@@ -116,3 +116,31 @@ class AnkiCleanup(Base):
     sync_username: Mapped[str | None] = mapped_column(Text(collation="NOCASE"))
 
     account_id: Mapped[int] = mapped_column(primary_key=True)
+
+
+class ExtensionCode(Base):
+    __tablename__ = "extension_codes"
+
+    digest: Mapped[str] = mapped_column(Text, primary_key=True)
+    challenge: Mapped[str] = mapped_column(Text)
+    expires: Mapped[int]
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"))
+
+
+class ExtensionDevice(Base):
+    __tablename__ = "extension_devices"
+
+    digest: Mapped[str] = mapped_column(Text, primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"))
+
+
+class ExtensionRecord(Base):
+    __tablename__ = "extension_records"
+
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True)
+    record_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    revision: Mapped[int]
+    seconds: Mapped[int]
+    video: Mapped[str] = mapped_column(Text)
+    day: Mapped[str] = mapped_column(Text)
+    activity_id: Mapped[int | None] = mapped_column(ForeignKey("activities.id", ondelete="SET NULL"))

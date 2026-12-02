@@ -7,11 +7,11 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select, text
+from sqlalchemy import delete, select
 
 from ..services import ollama
 from ..db_session import DB
-from ..models import Account, Activity, Card, Language
+from ..models import Account, Activity, AnkiExport, Card, ExtensionCode, ExtensionDevice, ExtensionRecord, Language
 from ..schemas import CardText, LanguageRead, Title
 from ..security import User, digest
 from ..services.anki import export_decks, queue_card
@@ -44,23 +44,23 @@ class Playback(BaseModel):
 def approve(data: Approval, user: User, db: DB):
     now = int(time.time())
     code = secrets.token_hex(32)
-    db.execute(text("DELETE FROM extension_codes WHERE expires <= :now"), {"now": now})
-    db.execute(text("INSERT INTO extension_codes VALUES (:digest,:challenge,:expires,:owner)"),
-               dict(digest=digest(code), challenge=data.challenge, expires=now+300, owner=user.id))
+    db.execute(delete(ExtensionCode).where(ExtensionCode.expires <= now))
+    db.add(ExtensionCode(digest=digest(code), challenge=data.challenge, expires=now + 300, account_id=user.id))
     db.commit()
     return {"code": code}
 
 
 @router.post("/exchange")
 def exchange(data: Exchange, db: DB):
-    owner = db.scalar(text("""DELETE FROM extension_codes WHERE digest=:code
-        AND challenge=:challenge AND expires>:now RETURNING account_id"""),
-        dict(code=digest(data.code), challenge=digest(data.verifier), now=int(time.time())))
+    owner = db.scalar(delete(ExtensionCode).where(
+        ExtensionCode.digest == digest(data.code),
+        ExtensionCode.challenge == digest(data.verifier),
+        ExtensionCode.expires > int(time.time()),
+    ).returning(ExtensionCode.account_id))
     if owner is None:
         raise HTTPException(401, "Invalid or expired approval code.")
     token = secrets.token_hex(32)
-    db.execute(text("INSERT INTO extension_devices VALUES (:token,:owner)"),
-               dict(token=digest(token), owner=owner))
+    db.add(ExtensionDevice(digest=digest(token), account_id=owner))
     db.commit()
     return {"token": token}
 
@@ -68,7 +68,7 @@ def exchange(data: Exchange, db: DB):
 def device(request: Request, db: DB):
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
     key = digest(token)
-    owner = db.scalar(text("SELECT account_id FROM extension_devices WHERE digest=:key"), {"key": key})
+    owner = db.scalar(select(ExtensionDevice.account_id).where(ExtensionDevice.digest == key))
     if scheme.lower() != "bearer" or owner is None:
         raise HTTPException(401, "Reconnect the extension to Polyglotta.")
     return owner, key
@@ -79,7 +79,7 @@ Device = Annotated[tuple[int, str], Depends(device)]
 
 @router.post("/disconnect", status_code=204)
 def disconnect(connection: Device, db: DB):
-    db.execute(text("DELETE FROM extension_devices WHERE digest=:key"), {"key": connection[1]})
+    db.execute(delete(ExtensionDevice).where(ExtensionDevice.digest == connection[1]))
     db.commit()
 
 
@@ -90,32 +90,33 @@ def languages(connection: Device, db: DB):
 
 @router.post("/sync", status_code=204)
 def sync(data: Playback, connection: Device, db: DB):
-    params = dict(owner=connection[0], record=str(data.record_id), revision=data.revision,
-                  video=data.video, day=data.day.isoformat(), seconds=data.seconds)
-    row = db.execute(text("""SELECT * FROM extension_records WHERE
-        account_id=:owner AND record_id=:record"""), params).mappings().first()
-    if row and row["revision"] >= data.revision:
+    owner = connection[0]
+    record_id = str(data.record_id)
+    day = data.day.isoformat()
+    row = db.get(ExtensionRecord, (owner, record_id))
+    if row and row.revision >= data.revision:
         return
-    if row and (row["video"] != data.video or row["day"] != params["day"] or row["seconds"] > data.seconds):
+    if row and (row.video != data.video or row.day != day or row.seconds > data.seconds):
         raise HTTPException(409, "Inconsistent playback checkpoint.")
     language = db.get(Language, data.language_id)
     if language is None or language.account_id != connection[0]:
         raise HTTPException(404, "Choose a tracked language.")
-    activity = db.get(Activity, row["activity_id"]) if row and row["activity_id"] else None
-    if data.seconds >= 60 and (activity or not row or row["seconds"] < 60):
+    activity = db.get(Activity, row.activity_id) if row and row.activity_id else None
+    if data.seconds >= 60 and (activity or not row or row.seconds < 60):
         if activity is None:
-            activity = Activity(kind="video", day=params["day"],
+            activity = Activity(kind="video", day=day,
                                 url="https://www.youtube.com/watch?v=" + data.video)
             db.add(activity)
         activity.language_id = language.id
         activity.title = data.title
         activity.minutes = data.seconds // 60
         db.flush()
-    db.execute(text("""INSERT INTO extension_records VALUES
-        (:owner,:record,:revision,:seconds,:video,:day,:activity)
-        ON CONFLICT(account_id,record_id) DO UPDATE SET revision=excluded.revision,
-        seconds=excluded.seconds, activity_id=excluded.activity_id"""),
-        {**params, "activity": activity.id if activity else None})
+    if row is None:
+        row = ExtensionRecord(account_id=owner, record_id=record_id, video=data.video, day=day)
+        db.add(row)
+    row.revision = data.revision
+    row.seconds = data.seconds
+    row.activity_id = activity.id if activity else None
     db.commit()
 
 
@@ -147,7 +148,7 @@ def study_decks(language_id: int, connection: Device, db: DB):
 def study_card(data: StudyCard, connection: Device, db: DB):
     owner = study_owner(db, connection, data.language_id)
     guid = uuid5(NAMESPACE_URL, f"polyglotta:study:{owner.id}:{data.request_id}").hex
-    existing = db.scalar(text("SELECT state FROM anki_exports WHERE guid=:guid"), {"guid": guid})
+    existing = db.scalar(select(AnkiExport.state).where(AnkiExport.guid == guid))
     if existing:
         return {"state": existing}
     decks = export_decks(db, owner, data.language_id)
