@@ -7,9 +7,26 @@ import time
 
 from anki.collection import Collection
 from anki.sync_pb2 import SyncAuth
-from sqlalchemy import bindparam, update
+from sqlalchemy import bindparam, case, column, func, select, table, update
+from sqlalchemy.dialects import sqlite
 
 from .models import AnkiExport, AnkiLink
+
+
+# These tables belong to Anki's replica, which its backend opens and manages.
+cards = table("cards", *(column(name) for name in ("id", "nid", "odid", "did", "queue", "type")))
+reviews = table("revlog", *(column(name) for name in ("id", "cid", "ease", "time", "type")))
+notes = table("notes", column("id"), column("guid"))
+deck_id = func.coalesce(func.nullif(cards.c.odid, 0), cards.c.did)
+review_cards = reviews.join(cards, cards.c.id == reviews.c.cid)
+review_types = reviews.c.type.between(0, 3)
+anki_dialect = sqlite.dialect(paramstyle="qmark")
+
+
+def collection_rows(col, statement):
+    # Run the compiled query through Anki's existing connection and transaction.
+    query = statement.compile(dialect=anki_dialect, compile_kwargs={"render_postcompile": True})
+    return col.db.all(query.string, *(query.params[key] for key in query.positiontup))
 
 
 def snapshot(col):
@@ -18,10 +35,14 @@ def snapshot(col):
     # Use local calendar midnights/rollover across daylight saving transitions.
     start = cutoff - timedelta(days=180)
     decks = [{"id": d.id, "name": d.name} for d in col.decks.all_names_and_ids(include_filtered=False)]
-    rows = col.db.all("""SELECT COALESCE(NULLIF(c.odid,0),c.did),r.id,r.ease,r.time
-        FROM revlog r JOIN cards c ON c.id=r.cid WHERE r.id>=? AND r.id<?
-        AND r.ease BETWEEN 1 AND 4 AND r.type BETWEEN 0 AND 3""",
-        int(start.timestamp()*1000), int(cutoff.timestamp()*1000))
+    cutoff_ms = int(cutoff.timestamp() * 1000)
+    rows = collection_rows(
+        col,
+        select(deck_id, reviews.c.id, reviews.c.ease, reviews.c.time)
+        .select_from(review_cards)
+        .where(reviews.c.id >= int(start.timestamp() * 1000), reviews.c.id < cutoff_ms,
+               reviews.c.ease.between(1, 4), review_types),
+    )
     totals = {}
     dayparts = {}
     for deck, stamp, rating, millis in rows:
@@ -36,36 +57,38 @@ def snapshot(col):
     week_start = cutoff - timedelta(days=today.weekday() + 1)
     # revlog.id is unique. Its minimum identifies the card/deck of the first
     # qualifying answer across all sibling cards on a note.
-    weekly_words = col.db.all("""
-        WITH first_success AS (
-            SELECT c.nid, MIN(r.id) AS stamp
-            FROM revlog r JOIN cards c ON c.id = r.cid
-            WHERE r.ease IN (3, 4) AND r.type BETWEEN 0 AND 3
-            GROUP BY c.nid
-        )
-        SELECT COALESCE(NULLIF(c.odid, 0), c.did), COUNT(*)
-        FROM first_success f JOIN revlog r ON r.id = f.stamp
-        JOIN cards c ON c.id = r.cid
-        WHERE f.stamp >= ? AND f.stamp < ?
-        GROUP BY COALESCE(NULLIF(c.odid, 0), c.did)
-    """, int(week_start.timestamp()*1000), int(cutoff.timestamp()*1000))
+    first_success = (
+        select(cards.c.nid, func.min(reviews.c.id).label("stamp"))
+        .select_from(review_cards)
+        .where(reviews.c.ease.in_((3, 4)), review_types)
+        .group_by(cards.c.nid)
+        .cte("first_success")
+    )
+    weekly_words = collection_rows(
+        col,
+        select(deck_id, func.count())
+        .select_from(first_success.join(reviews, reviews.c.id == first_success.c.stamp)
+                     .join(cards, cards.c.id == reviews.c.cid))
+        .where(first_success.c.stamp >= int(week_start.timestamp() * 1000),
+               first_success.c.stamp < cutoff_ms)
+        .group_by(deck_id),
+    )
+    rank = case((cards.c.queue == -1, 0), (cards.c.type == 3, 4),
+                (cards.c.type == 1, 3), (cards.c.type == 2, 2), else_=1)
     vocabulary = []
-    for nid, deck, rank in col.db.all("""
-        SELECT nid, COALESCE(NULLIF(odid, 0), did),
-               MAX(CASE WHEN queue = -1 THEN 0 WHEN type = 3 THEN 4
-                        WHEN type = 1 THEN 3 WHEN type = 2 THEN 2 ELSE 1 END)
-        FROM cards GROUP BY nid, COALESCE(NULLIF(odid, 0), did)
-    """):
+    for nid, deck, state in collection_rows(
+        col, select(cards.c.nid, deck_id, func.max(rank)).group_by(cards.c.nid, deck_id)
+    ):
         created = datetime.fromtimestamp(nid / 1000)
         day = created.date() - timedelta(days=int(created.time() < cutoff.time()))
-        vocabulary.append([nid, deck, day.isoformat(), rank])
+        vocabulary.append([nid, deck, day.isoformat(), state])
     return {"vocabulary": vocabulary, "weekly_words": weekly_words, "decks": decks, "today": today.isoformat(),
             "dayparts": [[*key, count] for key, count in dayparts.items()],
             "reviews": [[*key,*value] for key,value in totals.items()]}
 
 
 def add_export(col, job):
-    if col.db.scalar("SELECT id FROM notes WHERE guid=?",job["guid"]):
+    if collection_rows(col, select(notes.c.id).where(notes.c.guid == job["guid"]).limit(1)):
         return True
     deck = col.decks.get(job["deck"], default=False)
     model = next((m for m in col.models.all() if m["type"] == 0 and
