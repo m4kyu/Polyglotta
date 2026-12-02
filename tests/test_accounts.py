@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -87,6 +88,7 @@ class AccountTests(unittest.TestCase):
         self.auth("register", "learner").raise_for_status()
         japanese = client.post(LANG, json={"name": "Japanese"}).json()["id"]
         spanish = client.post(LANG, json={"name": "Spanish"}).json()["id"]
+        self.assertEqual(client.get(f"{LANG}/{japanese}/statistics?today=0001-01-01").status_code, 422)
         goal = f"{LANG}/{japanese}/goal"
         statistics = "/statistics?today=2025-02-28"
         self.assertIsNone(client.get(f"{LANG}/{japanese}" + statistics).json()["daily_goal_minutes"])
@@ -150,6 +152,31 @@ class AccountTests(unittest.TestCase):
             unknown = self.auth("login", "absent")
             self.assertEqual((unknown.status_code, unknown.json()), (401, wrong.json()))
         self.assertEqual(self.auth("login", "absent").status_code, 429)
+
+    def test_deleted_account_cannot_sign_in_after_verification(self):
+        self.auth("register", "learner").raise_for_status()
+        verifying, resume = Event(), Event()
+
+        def verify(encoded, password):
+            verifying.set()
+            return resume.wait(10)
+
+        with patch("polyglotta.routes.auth.matches", side_effect=verify), ThreadPoolExecutor(1) as pool:
+            login = pool.submit(self.auth, "login", "learner")
+            try:
+                self.assertTrue(verifying.wait(5))
+                self.client.post(LANG, json={"name": "Japanese"}).raise_for_status()
+                with self.engine.begin() as db:
+                    db.exec_driver_sql("DELETE FROM accounts WHERE username='learner'")
+            finally:
+                resume.set()
+            self.assertEqual(login.result().status_code, 401)
+        self.assertEqual(self.rows("SELECT digest FROM login_sessions"), [])
+
+    def test_concurrent_attempts_respect_limit(self):
+        with patch("polyglotta.routes.auth.matches", return_value=False), ThreadPoolExecutor(2) as pool:
+            codes = list(pool.map(lambda _: self.auth("login", "absent").status_code, range(12)))
+        self.assertEqual(sorted(codes), [401] * 10 + [429] * 2)
 
     def test_concurrent_registration(self):
         with ThreadPoolExecutor(2) as pool:

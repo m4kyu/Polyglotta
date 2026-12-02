@@ -11,6 +11,7 @@ from sqlalchemy import text
 
 from ..anki_provisioning import LinkConflict, request_link
 from ..dependencies import DB, LanguageID, User, scoped_entry
+from ..services.anki import assignments, connection, export_decks, queue_card
 from ..security import Credentials
 from ..models import Card
 
@@ -29,11 +30,6 @@ class Destination(BaseModel):
 def proxy_gate(db: DB):
     ready = db.scalar(text("SELECT ready FROM anki_gate WHERE id=1"))
     return Response(status_code=204 if ready else 403)
-
-
-def connection(db, user):
-    return db.execute(text("SELECT * FROM anki_links WHERE account_id=:id"),
-                      {"id": user.id}).mappings().first()
 
 
 @router.get("/anki")
@@ -58,22 +54,6 @@ def connect(db: DB, user: User, data: Credentials | None = None):
     except (OSError, ValueError, KeyError) as error:
         raise HTTPException(503, "Anki sync is unavailable. Try again shortly.") from error
     return {"endpoint": endpoint, "username": username, **({"password": password} if password else {})}
-
-
-def assignments(db, user, decks):
-    rows = db.execute(text("""SELECT deck, language_id FROM anki_maps JOIN languages
-        ON id=language_id WHERE account_id=:id"""), {"id": user.id})
-    roots = dict(rows.all())
-    names = {deck["name"]: deck["id"] for deck in decks}
-    owners = {}
-    for deck in decks:
-        parts = deck["name"].split("::")
-        for n in range(len(parts), 0, -1):
-            root = names.get("::".join(parts[:n]))
-            if root in roots:
-                owners[deck["id"]] = roots[root]
-                break
-    return roots, owners
 
 
 @router.get("/languages/{language_id}/anki")
@@ -158,21 +138,3 @@ def send(language_id: LanguageID, card_id: int, data: Destination, user: User, d
     state = queue_card(db, card, data.deck, uuid.uuid4().hex)
     db.commit()
     return {"state": state}
-
-
-def export_decks(db, user, language_id):
-    link = connection(db, user)
-    if not link or not link["snapshot"] or link["paused"]:
-        raise HTTPException(409, "Check your Anki connection before exporting.")
-    decks = json.loads(link["snapshot"])["decks"]
-    owners = assignments(db, user, decks)[1]
-    return [deck for deck in decks if owners.get(deck["id"]) == language_id]
-
-
-def queue_card(db, card, deck, guid, *, include_source=True):
-    db.execute(text("""INSERT INTO anki_exports(card_id,guid,deck,front,back,url)
-        VALUES(:id,:guid,:deck,:front,:back,:url) ON CONFLICT(card_id) DO UPDATE
-        SET deck=excluded.deck,state='Queued' WHERE state='Check deck or note type'"""),
-        {"id": card.id, "guid": guid, "deck": deck,
-         "front": card.front, "back": card.back, "url": card.url if include_source else None})
-    return db.scalar(text("SELECT state FROM anki_exports WHERE card_id=:id"), {"id": card.id})

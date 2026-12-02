@@ -14,7 +14,7 @@ from ..db_session import DB
 from ..models import Account, Activity, Card, Language
 from ..schemas import CardText, LanguageRead, Title
 from ..security import User, digest
-from .anki import export_decks, queue_card
+from ..services.anki import export_decks, queue_card
 
 router = APIRouter(prefix="/api/extension", tags=["Browser extension"])
 HexSecret = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]

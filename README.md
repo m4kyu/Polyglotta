@@ -10,7 +10,7 @@ From this checkout on a Linux amd64 Docker host with the Compose plugin, run:
 docker compose up -d --build
 ```
 
-On the Docker host, open **http://127.0.0.1:8000**. Register a learner and choose **Settings → Anki sync** to create sync credentials. The local gated sync endpoint is **http://127.0.0.1:8081/**. Compose publishes both ports on all host interfaces. The first build downloads the application dependencies.
+On the Docker host, open **http://127.0.0.1:8000**. Register a learner and choose **Settings → Anki sync** to create sync credentials. The local gated sync endpoint is **http://127.0.0.1:8081/**. Compose binds both ports to loopback. If your HTTPS reverse proxy runs on another host, set `POLYGLOTTA_BIND_IP` to the private interface address and restrict both ports to the proxy host. The first build downloads the application dependencies.
 
 For remote access, configure an HTTPS reverse proxy for the journal and the gated sync endpoint. Forward the journal to port 8000 and sync to port 8081. Configure `POLYGLOTTA_ORIGIN` and `POLYGLOTTA_ANKI_URL` with the HTTPS addresses your devices use. See [Hosting and existing journals](#hosting-and-existing-journals).
 

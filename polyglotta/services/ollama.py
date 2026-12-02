@@ -42,12 +42,17 @@ class UsageExamples(BaseModel):
 def request(path, payload=None):
     base = os.getenv("POLYGLOTTA_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
     try:
-        response = httpx.request("POST" if payload else "GET", base + path, json=payload,
-                                 timeout=120 if payload else 5)
-        if payload and response.status_code == 404:
-            raise HTTPException(409, "Choose an installed Ollama model in the popup.")
-        response.raise_for_status()
-        return response.json()
+        with httpx.stream("POST" if payload else "GET", base + path, json=payload,
+                          timeout=120 if payload else 5, headers={"Accept-Encoding": "identity"}) as response:
+            if payload and response.status_code == 404:
+                raise HTTPException(409, "Choose an installed Ollama model in the popup.")
+            response.raise_for_status()
+            body = bytearray()
+            for chunk in response.iter_bytes(chunk_size=65536):
+                if len(body) + len(chunk) > 4 * 1024 * 1024:
+                    raise HTTPException(502, "Ollama response is too large.")
+                body.extend(chunk)
+            return json.loads(body)
     except httpx.TimeoutException:
         raise HTTPException(504, "Ollama timed out. Try again.") from None
     except httpx.RequestError:

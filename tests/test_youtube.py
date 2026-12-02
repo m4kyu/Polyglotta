@@ -25,6 +25,12 @@ class VideoMetadataTests(unittest.TestCase):
                            '{"title":"Live stream","isLive":true,"lengthSeconds":"120"}};</script>')
         self.assertIsNone(data["duration_seconds"])
 
+    def test_unexpected_player_data_preserves_metadata(self):
+        for player in ('[]', '{"videoDetails":[]}', '{"videoDetails":{"title":42}}'):
+            self.assertEqual(self.lookup('<meta property="og:title" content="Fallback">'
+                                         '<script>ytInitialPlayerResponse=' + player + '</script>')["title"],
+                             "Fallback")
+
     def test_unavailable_page(self):
         with self.assertRaises(MetadataUnavailable):
             self.lookup("<title>Consent required</title>")

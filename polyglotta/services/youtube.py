@@ -25,7 +25,7 @@ class WatchPage(HTMLParser):
         if attrs.get("property") == "og:title":
             self.title = content.strip()
         if attrs.get("itemprop") == "duration":
-            match = re.fullmatch(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?", content)
+            match = re.fullmatch(r"PT(?:([0-9]{1,10})H)?(?:([0-9]{1,10})M)?(?:([0-9]{1,10})S)?", content)
             if match:
                 h, m, s = (int(unit or 0) for unit in match.groups())
                 self.seconds = h * 3600 + m * 60 + s
@@ -38,11 +38,14 @@ class WatchPage(HTMLParser):
             response, _ = json.JSONDecoder().raw_decode(data, match.end())
         except ValueError:
             return
-        details = response.get("videoDetails") or {}
+        if not isinstance(response, dict) or not isinstance(response.get("videoDetails"), dict):
+            return
+        details = response["videoDetails"]
         self.live = bool(details.get("isLive"))
-        self.title = details.get("title") or self.title
+        if isinstance(details.get("title"), str) and details["title"]:
+            self.title = details["title"]
         duration = details.get("lengthSeconds")
-        if duration and str(duration).isdigit():
+        if re.fullmatch(r"[0-9]{1,10}", str(duration)):
             self.seconds = int(duration)
 
 

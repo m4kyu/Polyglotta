@@ -131,7 +131,7 @@ def serve(engine):
                 process = None
                 env = {k: v for k, v in os.environ.items() if not k.startswith("SYNC_")}
                 env.update(
-                    SYNC_HOST="0.0.0.0",
+                    SYNC_HOST=os.environ.get("POLYGLOTTA_ANKI_BIND_IP", "127.0.0.1"),
                     SYNC_PORT=str(PORT),
                     SYNC_BASE=str(ROOT / "server"),
                     PASSWORDS_HASHED="1",
